@@ -15,6 +15,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ServerTracker>();
 builder.Services.AddSingleton<ServerStore>();
 builder.Services.AddHostedService<MasterService>();
+builder.Services.AddHostedService<FollowService>();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower);
 builder.Services.AddCors(o => o.AddDefaultPolicy(policy => policy.AllowAnyOrigin()));
 

@@ -8,6 +8,7 @@
   <Folder Name="/data/">
     <File Path="data/blocked.txt" />
     <File Path="data/known-servers.txt" />
+    <File Path="data/mirrors.txt" />
   </Folder>
   <Folder Name="/docs/">
     <File Path="docs/API.md" />
@@ -15,8 +16,5 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Nwn2MasterServer/Nwn2MasterServer.csproj" />
-  </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/Nwn2MasterServer.Tests/Nwn2MasterServer.Tests.csproj" />
   </Folder>
 </Solution>

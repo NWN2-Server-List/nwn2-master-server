@@ -2,11 +2,12 @@
 // The rules follow Skywing's NWServerTracker.cs and NWGameServer.cs (see NOTICE).
 
 using System.Net;
+using Microsoft.Extensions.Options;
 using Nwn2MasterServer.Protocol;
 
 namespace Nwn2MasterServer.Tracking;
 
-public sealed class ServerTracker(TimeProvider time, ILogger<ServerTracker> log)
+public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider time, ILogger<ServerTracker> log)
 {
     // Skywing's timings.
     private static readonly TimeSpan OfflineAfter = TimeSpan.FromMinutes(5);
@@ -30,6 +31,9 @@ public sealed class ServerTracker(TimeProvider time, ILogger<ServerTracker> log)
     private Dictionary<IPEndPoint, string> _known = [];
     private HashSet<string> _blocked = [];
 
+    // A mirror that follows another waits for its first copy before polling anything.
+    private bool _following = options.Value.Follow.Length > 0;
+
     /// Restores a previous run's servers.
     public void Load(IEnumerable<ServerState> saved)
     {
@@ -50,10 +54,35 @@ public sealed class ServerTracker(TimeProvider time, ILogger<ServerTracker> log)
         lock (_lock)
         {
             _known = known;
-            foreach (var entry in _servers.Values)
-                entry.State = entry.State with { ListedAs = known.GetValueOrDefault(entry.State.Endpoint) };
-            foreach (var endpoint in known.Keys)
-                Track(endpoint);
+            if (!_following)
+                ApplyKnown();
+        }
+    }
+
+    /// Replaces the list with a copy of another mirror's. Nothing is polled while following.
+    public void Follow(IEnumerable<ServerState> servers)
+    {
+        lock (_lock)
+        {
+            if (!_following)
+                log.LogInformation("A mirror is answering again; polling stopped");
+            _following = true;
+            _servers.Clear();
+            foreach (var state in servers.Where(s => s.Listed && !IsBlocked(s.Endpoint)))
+                _servers[state.Endpoint] = new Entry { State = state };
+        }
+    }
+
+    /// Starts polling, because no mirror answers.
+    public void TakeOver()
+    {
+        lock (_lock)
+        {
+            if (!_following)
+                return;
+            _following = false;
+            ApplyKnown();
+            log.LogWarning("No mirror answers; polling {Count} servers", _servers.Count);
         }
     }
 
@@ -74,6 +103,8 @@ public sealed class ServerTracker(TimeProvider time, ILogger<ServerTracker> log)
     {
         lock (_lock)
         {
+            if (_following)
+                return;
             if (dataPort != 0)
                 Track(new IPEndPoint(sender.Address, dataPort));
             if (sender.Port != dataPort)
@@ -85,7 +116,7 @@ public sealed class ServerTracker(TimeProvider time, ILogger<ServerTracker> log)
     {
         lock (_lock)
         {
-            if (!_servers.TryGetValue(sender, out var entry))
+            if (Polled(sender) is not { } entry)
                 return;
 
             // Behind a NAT a server can answer at both its outside port and the port it reports.
@@ -107,7 +138,7 @@ public sealed class ServerTracker(TimeProvider time, ILogger<ServerTracker> log)
     {
         lock (_lock)
         {
-            if (_servers.TryGetValue(sender, out var entry))
+            if (Polled(sender) is { } entry)
                 Seen(entry, entry.State with { Name = name });
         }
     }
@@ -116,7 +147,7 @@ public sealed class ServerTracker(TimeProvider time, ILogger<ServerTracker> log)
     {
         lock (_lock)
         {
-            if (_servers.TryGetValue(sender, out var entry))
+            if (Polled(sender) is { } entry)
                 Seen(entry, entry.State with { Details = details });
         }
     }
@@ -127,6 +158,9 @@ public sealed class ServerTracker(TimeProvider time, ILogger<ServerTracker> log)
         var due = new List<(IPEndPoint, bool)>();
         lock (_lock)
         {
+            if (_following)
+                return due;
+
             var now = time.GetUtcNow();
             foreach (var (endpoint, entry) in _servers.ToList())
             {
@@ -165,6 +199,16 @@ public sealed class ServerTracker(TimeProvider time, ILogger<ServerTracker> log)
     {
         lock (_lock)
             return _servers.Values.Select(e => e.State).Where(s => s.Listed).ToList();
+    }
+
+    private Entry? Polled(IPEndPoint sender) => _following ? null : _servers.GetValueOrDefault(sender);
+
+    private void ApplyKnown()
+    {
+        foreach (var entry in _servers.Values)
+            entry.State = entry.State with { ListedAs = _known.GetValueOrDefault(entry.State.Endpoint) };
+        foreach (var endpoint in _known.Keys)
+            Track(endpoint);
     }
 
     private void Track(IPEndPoint endpoint)

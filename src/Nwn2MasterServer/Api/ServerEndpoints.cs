@@ -67,6 +67,9 @@ public static class ServerEndpoints
             return new StatsDto(online.Count, online.Sum(s => s.Info!.ActivePlayers), time.GetUtcNow());
         });
 
+        // Everything a mirror needs to follow this one.
+        app.MapGet("/api/v1/state", (ServerTracker tracker) => Results.Json(tracker.Snapshot(), ServerStore.Json));
+
         // NWNList Scry's paths and shapes: online servers only, every value a string.
         app.MapGet("/products", () => new[] { "NWN2" });
         app.MapGet("/servers/NWN2", (ServerTracker tracker) => tracker.Snapshot().Where(s => s.Online).Select(ToScry));

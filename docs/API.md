@@ -80,6 +80,11 @@ One server, the same object, or 404. Takes either `play.example.org:5121` or `20
 { "servers_online": 20, "players_online": 28, "generated_at": "2026-12-11T23:39:33.109895+00:00" }
 ```
 
+## `GET /api/v1/state`
+
+Every server the mirror lists, online or not, in the form it keeps them. For mirrors that follow
+this one; the fields can change between versions.
+
 ## NWNList Scry paths
 
 The paths and shapes NWNList Scry served, so anything written for it only needs the domain

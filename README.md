@@ -3,7 +3,7 @@ NWN2 master server and public server list API, based on Skywing's open-source ma
 
 It listens for server check-ins on UDP 6121, queries every server it knows with the same messages the game's own server browser uses, and serves the result as JSON for websites, forums and bots. Nothing has to be installed on a game server.
 
-One instance polls; everything else reads the API. Don't run a second public poller against the same servers.
+One mirror polls; everything else reads the API. Don't run a second public poller against the same servers. Run a [mirror](#mirrors) instead.
 
 ## Requirements
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
@@ -15,7 +15,6 @@ Open `nwn2-master-server.slnx` in Visual Studio 2026 and build, or:
 
 ```
 dotnet build
-dotnet test
 ```
 
 ## Running
@@ -38,6 +37,18 @@ Either:
 
 The server has to answer UDP from the internet on its game port, which it already does if players can join.
 
+## Mirrors
+
+A mirror is another copy of this service on someone else's host, so the list survives any one of them going away.
+
+- A mirror with a `Follow` list copies the list from the first of those mirrors that answers, every 30 seconds, and polls nothing.
+- If none answers for 2 minutes it polls for itself, and stops when one answers again.
+- Mirrors that can't reach each other each poll. That only costs the game servers a few extra packets.
+
+Pages and bots find the mirrors in [data/mirrors.txt](data/mirrors.txt) and try them in order. Add yours with a pull request once it's running.
+
+Servers check in with the mirror that polls. A follower answers check-ins but doesn't act on them until it takes over.
+
 ## Configuration
 
 Settings are in `appsettings.json` next to the program. Relative paths are from the program's folder.
@@ -49,7 +60,8 @@ Settings are in `appsettings.json` next to the program. Relative paths are from 
   "Port": 6121,
   "KnownServersFile": "data/known-servers.txt",
   "BlockedFile": "data/blocked.txt",
-  "StateFile": "state/servers.json"
+  "StateFile": "state/servers.json",
+  "Follow": []
 }
 ```
 
@@ -72,6 +84,10 @@ Servers that are never listed, one `ip` or `ip:port` per line. Re-read every 10 
 ### StateFile
 
 Where listed servers are saved once a minute, so a restart keeps the ones that checked in. Safe to delete.
+
+### Follow
+
+The mirrors to copy the list from, in order, as base URLs (`"https://list.example.org"`). Empty means this mirror always polls. See [Mirrors](#mirrors).
 
 ## API
 

@@ -9,6 +9,9 @@ public sealed class MasterOptions
     public string BlockedFile { get; set; } = "data/blocked.txt";
     public string StateFile { get; set; } = "state/servers.json";
 
+    /// Mirrors to copy the list from instead of polling, first that answers.
+    public string[] Follow { get; set; } = [];
+
     /// Relative paths are from the program's folder.
     public static string Resolve(string path) => Path.Combine(AppContext.BaseDirectory, path);
 }

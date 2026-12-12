@@ -8,7 +8,8 @@ namespace Nwn2MasterServer.Tracking;
 /// Keeps listed servers in a JSON file so a restart doesn't lose the ones that checked in.
 public sealed class ServerStore(IOptions<MasterOptions> options, ILogger<ServerStore> log)
 {
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new EndpointConverter() } };
+    /// Also how mirrors exchange the list.
+    public static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new EndpointConverter() } };
     private readonly string _path = MasterOptions.Resolve(options.Value.StateFile);
 
     public List<ServerState> Load()
