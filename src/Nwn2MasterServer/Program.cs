@@ -4,7 +4,8 @@ using Nwn2MasterServer.Api;
 using Nwn2MasterServer.Net;
 using Nwn2MasterServer.Tracking;
 
-var builder = WebApplication.CreateBuilder(args);
+// Settings are read from the program's folder, wherever it's started from.
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
 
 // Each applies only when a Windows service or systemd started the program.
 builder.Host.UseWindowsService();

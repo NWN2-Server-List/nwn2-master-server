@@ -77,6 +77,7 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
         // which Skywing's master approves. None of those are answered yet.
         if (Messages.Tag(packet) == "BMST" && Messages.ParseCheckIn(packet) is { } dataPort)
         {
+            log.LogDebug("Check-in from {Sender} for port {Port}", sender, dataPort);
             Send(master, Messages.CheckInReply, sender);
             tracker.OnCheckIn(sender, dataPort);
         }
