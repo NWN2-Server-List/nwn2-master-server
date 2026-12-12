@@ -1,0 +1,14 @@
+namespace Nwn2MasterServer;
+
+/// The "Master" section of appsettings.json.
+public sealed class MasterOptions
+{
+    public string BindAddress { get; set; } = "0.0.0.0";
+    public int Port { get; set; } = 6121;
+    public string KnownServersFile { get; set; } = "data/known-servers.txt";
+    public string BlockedFile { get; set; } = "data/blocked.txt";
+    public string StateFile { get; set; } = "state/servers.json";
+
+    /// Relative paths are from the program's folder.
+    public static string Resolve(string path) => Path.Combine(AppContext.BaseDirectory, path);
+}

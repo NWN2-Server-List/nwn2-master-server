@@ -1,0 +1,201 @@
+// Which servers exist, when each is polled and when it's offline.
+// The rules follow Skywing's NWServerTracker.cs and NWGameServer.cs (see NOTICE).
+
+using System.Net;
+using Nwn2MasterServer.Protocol;
+
+namespace Nwn2MasterServer.Tracking;
+
+public sealed class ServerTracker(TimeProvider time, ILogger<ServerTracker> log)
+{
+    // Skywing's timings.
+    private static readonly TimeSpan OfflineAfter = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan PollJitter = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan OfflineRetry = TimeSpan.FromHours(1);
+    private static readonly TimeSpan ForgetAfter = TimeSpan.FromDays(7);
+
+    private static readonly TimeSpan KnownRetry = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan CheckInTimeout = TimeSpan.FromMinutes(2);
+    private const int MaxServers = 2000; // bounds what forged check-ins can add
+
+    private sealed class Entry
+    {
+        public required ServerState State;
+        public DateTimeOffset NextPoll;
+    }
+
+    private readonly Lock _lock = new();
+    private readonly Dictionary<IPEndPoint, Entry> _servers = [];
+    private Dictionary<IPEndPoint, string> _known = [];
+    private HashSet<string> _blocked = [];
+
+    /// Restores a previous run's servers.
+    public void Load(IEnumerable<ServerState> saved)
+    {
+        lock (_lock)
+        {
+            var now = time.GetUtcNow();
+            foreach (var state in saved)
+            {
+                var online = state.Listed && now - state.LastSeen < OfflineAfter;
+                _servers[state.Endpoint] = new Entry { State = state with { Online = online }, NextPoll = now };
+            }
+        }
+    }
+
+    /// Replaces the known list: endpoint to its line in the file.
+    public void SetKnown(Dictionary<IPEndPoint, string> known)
+    {
+        lock (_lock)
+        {
+            _known = known;
+            foreach (var entry in _servers.Values)
+                entry.State = entry.State with { ListedAs = known.GetValueOrDefault(entry.State.Endpoint) };
+            foreach (var endpoint in known.Keys)
+                Track(endpoint);
+        }
+    }
+
+    /// Replaces the blocked list (ip or ip:port) and drops any server on it.
+    public void SetBlocked(HashSet<string> blocked)
+    {
+        lock (_lock)
+        {
+            _blocked = blocked;
+            foreach (var endpoint in _servers.Keys.Where(IsBlocked).ToList())
+                _servers.Remove(endpoint);
+        }
+    }
+
+    /// A BMST check-in. Like Skywing's master, tries the port it came from as well as the
+    /// port it names, for NATs that move the port.
+    public void OnCheckIn(IPEndPoint sender, ushort dataPort)
+    {
+        lock (_lock)
+        {
+            if (dataPort != 0)
+                Track(new IPEndPoint(sender.Address, dataPort));
+            if (sender.Port != dataPort)
+                Track(sender);
+        }
+    }
+
+    public void OnInfo(IPEndPoint sender, ServerInfo info)
+    {
+        lock (_lock)
+        {
+            if (!_servers.TryGetValue(sender, out var entry))
+                return;
+
+            // Behind a NAT a server can answer at both its outside port and the port it reports.
+            // Skywing's master keeps the reported one.
+            if (info.DataPort != sender.Port
+                && _servers.TryGetValue(new IPEndPoint(sender.Address, info.DataPort), out var reported)
+                && reported.State is { Online: true, Info: { } other }
+                && other.ModuleName == info.ModuleName && other.MaxPlayers == info.MaxPlayers)
+            {
+                _servers.Remove(sender);
+                return;
+            }
+
+            Seen(entry, entry.State with { Info = info });
+        }
+    }
+
+    public void OnName(IPEndPoint sender, string name)
+    {
+        lock (_lock)
+        {
+            if (_servers.TryGetValue(sender, out var entry))
+                Seen(entry, entry.State with { Name = name });
+        }
+    }
+
+    public void OnDetails(IPEndPoint sender, ServerDetails details)
+    {
+        lock (_lock)
+        {
+            if (_servers.TryGetValue(sender, out var entry))
+                Seen(entry, entry.State with { Details = details });
+        }
+    }
+
+    /// The servers to query now, and whether each is listed. Call about once a second.
+    public List<(IPEndPoint Endpoint, bool Listed)> TakeDue()
+    {
+        var due = new List<(IPEndPoint, bool)>();
+        lock (_lock)
+        {
+            var now = time.GetUtcNow();
+            foreach (var (endpoint, entry) in _servers.ToList())
+            {
+                var state = entry.State;
+                var known = state.ListedAs is not null;
+                var quiet = now - (state.LastSeen ?? state.FirstSeen);
+
+                if (state.Online && quiet >= OfflineAfter)
+                {
+                    entry.State = state = state with { Online = false };
+                    log.LogInformation("{Server} ({Name}) went offline", state.Address, state.Name);
+                }
+
+                // Check-ins that never answered, and servers long gone.
+                if (!known && quiet >= (state.Listed ? ForgetAfter : CheckInTimeout))
+                {
+                    _servers.Remove(endpoint);
+                    continue;
+                }
+
+                if (now < entry.NextPoll)
+                    continue;
+
+                due.Add((endpoint, state.Listed));
+                entry.NextPoll = state.Online ? now + PollInterval + PollJitter * Random.Shared.NextDouble()
+                    : known ? now + KnownRetry
+                    : state.Listed ? now + OfflineRetry
+                    : DateTimeOffset.MaxValue; // a check-in gets one try
+            }
+        }
+        return due;
+    }
+
+    /// Every listed server.
+    public List<ServerState> Snapshot()
+    {
+        lock (_lock)
+            return _servers.Values.Select(e => e.State).Where(s => s.Listed).ToList();
+    }
+
+    private void Track(IPEndPoint endpoint)
+    {
+        var now = time.GetUtcNow();
+        if (_servers.TryGetValue(endpoint, out var entry))
+        {
+            // A check-in from a server we think is offline: look now.
+            if (entry.State is { Online: false, Listed: true })
+                entry.NextPoll = now;
+        }
+        else if (!IsBlocked(endpoint) && _servers.Count < MaxServers)
+        {
+            var state = new ServerState { Endpoint = endpoint, ListedAs = _known.GetValueOrDefault(endpoint), FirstSeen = now };
+            _servers[endpoint] = new Entry { State = state, NextPoll = now };
+        }
+    }
+
+    private void Seen(Entry entry, ServerState updated)
+    {
+        var now = time.GetUtcNow();
+        var wasOnline = entry.State.Online;
+        entry.State = updated with { Online = updated.Listed, LastSeen = now };
+
+        if (!wasOnline && entry.State.Online)
+        {
+            entry.NextPoll = now; // it was only asked for BNXR until now
+            log.LogInformation("{Server} is online (module {Module})", entry.State.Address, updated.Info!.ModuleName);
+        }
+    }
+
+    private bool IsBlocked(IPEndPoint endpoint) =>
+        _blocked.Contains(endpoint.Address.ToString()) || _blocked.Contains(endpoint.ToString());
+}

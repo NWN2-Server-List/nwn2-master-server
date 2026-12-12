@@ -1,2 +1,82 @@
 # nwn2-master-server
 NWN2 master server and public server list API, based on Skywing's open-source master server. Polls Neverwinter Nights 2 servers (1.23 and EE).
+
+It listens for server check-ins on UDP 6121, queries every server it knows with the same messages the game's own server browser uses, and serves the result as JSON for websites, forums and bots. Nothing has to be installed on a game server.
+
+One instance polls; everything else reads the API. Don't run a second public poller against the same servers.
+
+## Requirements
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+- Windows or Linux
+
+## Building
+
+Open `nwn2-master-server.slnx` in Visual Studio 2026 and build, or:
+
+```
+dotnet build
+dotnet test
+```
+
+## Running
+
+```
+dotnet run --project src/Nwn2MasterServer
+```
+
+Then open <http://127.0.0.1:5080/api/v1/servers>. It also runs unchanged as a Windows service or a systemd unit.
+
+- UDP `6121` has to be reachable from the internet for check-ins.
+- The API listens on localhost only. Put a reverse proxy such as Caddy in front of it for HTTPS.
+
+## Getting a Server Listed
+
+Either:
+
+- add its `host:port` to [data/known-servers.txt](data/known-servers.txt) with a pull request, or
+- run [NWN2ServerMod](https://github.com/NWN2Modding/NWN2ServerMod) with its check-in pointed at this master.
+
+The server has to answer UDP from the internet on its game port, which it already does if players can join.
+
+## Configuration
+
+Settings are in `appsettings.json` next to the program. Relative paths are from the program's folder.
+
+```json
+"Urls": "http://127.0.0.1:5080",
+"Master": {
+  "BindAddress": "0.0.0.0",
+  "Port": 6121,
+  "KnownServersFile": "data/known-servers.txt",
+  "BlockedFile": "data/blocked.txt",
+  "StateFile": "state/servers.json"
+}
+```
+
+### Urls
+
+Where the API listens.
+
+### BindAddress, Port
+
+The UDP address and port for check-ins. Queries go out from the same address on a random port.
+
+### KnownServersFile
+
+Servers that are always polled, one `host:port` per line. Re-read every 10 minutes, and hostnames are resolved again each time, so an entry follows a server whose IP changes.
+
+### BlockedFile
+
+Servers that are never listed, one `ip` or `ip:port` per line. Re-read every 10 minutes.
+
+### StateFile
+
+Where listed servers are saved once a minute, so a restart keeps the ones that checked in. Safe to delete.
+
+## API
+
+See [docs/API.md](docs/API.md). The message formats are in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Credit
+
+The protocol handling and listing rules follow Skywing's NWNMasterServer. See [NOTICE](NOTICE).

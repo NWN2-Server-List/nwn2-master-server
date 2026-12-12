@@ -1,0 +1,3 @@
+# Servers the master always polls. One host:port per line; text after # is a comment.
+# Use a hostname if the server has one, so the entry follows it when its IP changes.
+# Add yours with a pull request.

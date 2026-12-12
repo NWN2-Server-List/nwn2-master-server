@@ -1,0 +1,2 @@
+# Servers that are never listed. One ip or ip:port per line, with a comment saying why.
+# Changed by pull request, so the reason is public.
