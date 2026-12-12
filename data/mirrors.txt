@@ -1,4 +1,5 @@
 # Mirrors of the server list, for pages and bots to try in order. Any one has the whole list.
 # One base URL per line (https://list.example.org); text after # is a comment.
 # Add yours with a pull request.
+https://list.sundren.duckdns.org:5443
 https://servers.nwn2legends.com
