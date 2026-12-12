@@ -9,6 +9,10 @@ public sealed class MasterOptions
     public string BlockedFile { get; set; } = "data/blocked.txt";
     public string StateFile { get; set; } = "state/servers.json";
 
+    /// This host's public address, IP or name. A game server on the master's own network checks in
+    /// from a private address; with this set it is listed under the public one instead.
+    public string PublicAddress { get; set; } = "";
+
     /// Mirrors to copy the list from instead of polling, first that answers.
     public string[] Follow { get; set; } = [];
 

@@ -4,8 +4,7 @@ using Nwn2MasterServer.Protocol;
 
 namespace Nwn2MasterServer.Tracking;
 
-/// What the master knows about one server. Data NWN2ServerMod reports later goes here as
-/// another nullable record.
+/// What the master knows about one server.
 public sealed record ServerState
 {
     public required IPEndPoint Endpoint { get; init; }
@@ -16,6 +15,9 @@ public sealed record ServerState
     public string Name { get; init; } = "";
     public ServerInfo? Info { get; init; }
     public ServerDetails? Details { get; init; }
+
+    /// Set while NWN2ServerMod reports, which makes the server EE. More reported data goes in this record.
+    public ServerReport? Report { get; init; }
 
     public bool Online { get; init; }
     public DateTimeOffset FirstSeen { get; init; }

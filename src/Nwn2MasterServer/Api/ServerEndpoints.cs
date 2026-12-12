@@ -17,6 +17,8 @@ public sealed record ServerDto(
     string ModuleDescription,
     string ModuleUrl,
     string PwcUrl,
+    string DiscordUrl,
+    string Edition,
     bool Online,
     DateTimeOffset? LastSeen,
     PlayersDto Players,
@@ -89,6 +91,8 @@ public static class ServerEndpoints
             ModuleDescription: d?.ModuleDescription ?? "",
             ModuleUrl: d?.ModuleUrl ?? "",
             PwcUrl: d?.PwcUrl ?? "",
+            DiscordUrl: DiscordUrl(s),
+            Edition: Edition(s),
             Online: s.Online,
             LastSeen: s.LastSeen,
             Players: new PlayersDto(s.Online ? i.ActivePlayers : 0, i.MaxPlayers),
@@ -132,8 +136,16 @@ public static class ServerEndpoints
             ["local_vault"] = Text(i.LocalVault),
             ["player_pause"] = Text(i.PlayerPause),
             ["elc_enforced"] = Text(i.Elc),
+            ["discord_url"] = DiscordUrl(s),
+            ["edition"] = Edition(s),
         };
     }
+
+    // Only NWN2ServerMod reports, and it only runs on EE.
+    private static string Edition(ServerState s) => s.Report is null ? "1.23" : "ee";
+
+    private static string DiscordUrl(ServerState s) =>
+        s.Report is { DiscordInvite: not "" } report ? "https://discord.gg/" + report.DiscordInvite : "";
 
     private static bool Is(ServerState s, string address) =>
         s.Address.Equals(address, StringComparison.OrdinalIgnoreCase) || s.Endpoint.ToString() == address;

@@ -43,7 +43,8 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
             foreach (var state in saved)
             {
                 var online = state.Listed && now - state.LastSeen < OfflineAfter;
-                _servers[state.Endpoint] = new Entry { State = state with { Online = online }, NextPoll = now };
+                var loaded = state with { Online = online, Report = online ? state.Report : null };
+                _servers[state.Endpoint] = new Entry { State = loaded, NextPoll = now };
             }
         }
     }
@@ -152,6 +153,16 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
         }
     }
 
+    /// A BMRP report for the server at its game port. Kept until the next one or until it's offline.
+    public void OnReport(IPEndPoint server, ServerReport report)
+    {
+        lock (_lock)
+        {
+            if (Polled(server) is { } entry)
+                entry.State = entry.State with { Report = report };
+        }
+    }
+
     /// The servers to query now, and whether each is listed. Call about once a second.
     public List<(IPEndPoint Endpoint, bool Listed)> TakeDue()
     {
@@ -170,7 +181,7 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
 
                 if (state.Online && quiet >= OfflineAfter)
                 {
-                    entry.State = state = state with { Online = false };
+                    entry.State = state = state with { Online = false, Report = null };
                     log.LogInformation("{Server} ({Name}) went offline", state.Address, state.Name);
                 }
 

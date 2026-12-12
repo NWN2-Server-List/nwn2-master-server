@@ -1,6 +1,7 @@
 // The master and server-query messages. Layouts follow Skywing's NWMasterServer.cs (see NOTICE).
 
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Nwn2MasterServer.Protocol;
 
@@ -30,8 +31,17 @@ public sealed record ServerDetails(
     string ModuleUrl,
     string PwcUrl);
 
+/// BMRP: what NWN2ServerMod reports about its server. Only EE servers send one.
+public sealed record ServerReport(string DiscordInvite);
+
 public static class Messages
 {
+    public const int TokenLength = 8;
+
+    // An invite code, bare or as a discord.gg or discord.com/invite link.
+    private static readonly Regex Invite = new(
+        @"^(?:(?:https?://)?(?:www\.)?(?:discord\.gg|discord(?:app)?\.com/invite)/)?([A-Za-z0-9-]{2,32})/?$");
+
     /// The reply to a check-in: BMSR + MST_STATUS_ONLINE.
     public static readonly byte[] CheckInReply = [.. "BMSR"u8, 0x40, 0, 0, 0];
 
@@ -43,12 +53,31 @@ public static class Messages
     public static byte[] NameRequest(ushort masterPort) => [.. "BNES"u8, (byte)masterPort, (byte)(masterPort >> 8), 0];
     public static byte[] DetailsRequest(ushort masterPort) => [.. "BNDS"u8, (byte)masterPort, (byte)(masterPort >> 8)];
 
+    /// BMRQ: asks whoever checked in for its report. The token has to come back from the same address.
+    public static byte[] ReportRequest(ReadOnlySpan<byte> token) => [.. "BMRQ"u8, .. token];
+
     /// BMST: the port the server plays on.
     public static ushort? ParseCheckIn(ReadOnlySpan<byte> packet)
     {
         var r = new PacketReader(packet);
         var port = r.UInt16();
         return r.Ok ? port : null;
+    }
+
+    /// BMRP: the token, the game port, then key and value strings to the end. Unknown keys are skipped.
+    public static (byte[] Token, ushort DataPort, ServerReport Report)? ParseReport(ReadOnlySpan<byte> packet)
+    {
+        var r = new PacketReader(packet);
+        var token = r.Bytes(TokenLength).ToArray();
+        var port = r.UInt16();
+        var report = new ServerReport("");
+        while (r.More)
+        {
+            var (key, value) = (r.Str8(), r.Str8());
+            if (key == "discord")
+                report = report with { DiscordInvite = Invite.Match(value.Trim()).Groups[1].Value };
+        }
+        return r.Ok ? (token, port, report) : null;
     }
 
     public static ServerInfo? ParseInfo(ReadOnlySpan<byte> packet)

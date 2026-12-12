@@ -31,6 +31,8 @@ The list: online servers first, then by players.
       "module_description": "A persistent roleplaying world set in the Forgotten Realms.",
       "module_url": "https://example.org",
       "pwc_url": "",
+      "discord_url": "https://discord.gg/example",
+      "edition": "ee",
       "online": true,
       "last_seen": "2026-12-11T23:38:45.0902012+00:00",
       "players": { "active": 8, "max": 96 },
@@ -58,6 +60,8 @@ The list: online servers first, then by players.
 | `players.active` | 0 when offline |
 | `pvp` | `none`, `party` or `full` |
 | `module_url`, `pwc_url` | As the module set them, often without `http://` |
+| `edition` | `ee` if the server reports through NWN2ServerMod, else `1.23`. An EE server without NWN2ServerMod, or with an old one, shows as `1.23`. |
+| `discord_url` | The server's invite as `https://discord.gg/<code>`, or empty. EE servers only. |
 | `game_type_name` | The game's own label for `game_type` (below) |
 | `expansions_mask` | Raw bits |
 | `online`, `last_seen` | Offline 5 minutes after the last reply |
@@ -93,5 +97,5 @@ changed. Online servers only; every value is a string.
 | Path | Returns |
 |---|---|
 | `GET /products` | `["NWN2"]` |
-| `GET /servers/NWN2` | An array of objects with `server_name`, `server_address`, `online`, `last_heartbeat`, `active_player_count`, `maximum_player_count`, `module_name`, `module_description`, `module_url`, `server_description`, `pwc_url`, `game_type`, `build_number`, `minimum_level`, `maximum_level`, `pvp_level`, `password_protected`, `local_vault`, `player_pause`, `elc_enforced` |
+| `GET /servers/NWN2` | An array of objects with `server_name`, `server_address`, `online`, `last_heartbeat`, `active_player_count`, `maximum_player_count`, `module_name`, `module_description`, `module_url`, `server_description`, `pwc_url`, `game_type`, `build_number`, `minimum_level`, `maximum_level`, `pvp_level`, `password_protected`, `local_vault`, `player_pause`, `elc_enforced`, and this API's `discord_url` and `edition` |
 | `GET /count/NWN2` | Players online, as `["28"]` |

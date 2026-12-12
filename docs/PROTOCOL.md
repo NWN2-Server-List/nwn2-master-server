@@ -10,6 +10,7 @@ Everything is UDP. Every message starts with a 4-character tag. Numbers are litt
 | Tag | From → to | Meaning |
 |---|---|---|
 | `BMST` → `BMSR` | server ↔ master | Check-in, carrying the server's game port (WORD). The master answers `BMSR` + DWORD `0x40` (online). EE servers send it through NWN2ServerMod. |
+| `BMRQ` → `BMRP` | master ↔ server | The [report](#reports) NWN2ServerMod sends after a check-in. Not in Skywing's master. |
 | `BMHB` `BMSU` `BMMO` `BMDC` | server → master | Heartbeat, startup, module loaded, disconnect. 1.23 only. Not handled. |
 | `BMAU` → `BMAR`, `BMPA` → `BMPR` | server ↔ master | CD-key and account checks on player login. 1.23 only. Skywing's master approves all of them. Not handled. |
 | `BNXI` → `BNXR` | master ↔ server | Server info. |
@@ -55,6 +56,30 @@ players.
 3. The server is listed when it answers. From then on it gets all three queries.
 
 A server that answers at both ports is kept at the one it reports.
+
+A check-in or report from a private or loopback address is a game server on the master's own
+network. With `PublicAddress` set it is listed under that address; replies and the token still go
+to the address it came from.
+
+## Reports
+
+A report is how the master knows a server is EE, and where the Discord link comes from. Only
+NWN2ServerMod sends one, so a 1.23 server never has one.
+
+1. The master answers every check-in with `BMSR`, then `BMRQ` + an 8-byte token.
+2. NWN2ServerMod answers from the same socket with `BMRP`: the token, WORD game port, then pairs
+   of str8 key and str8 value to the end of the packet.
+3. The master keeps the report for the server at that port until the next one, or until the
+   server is offline.
+
+A check-in's sender can be forged, so a report only counts with the token that was sent back to
+its address. A token is good for a minute or two.
+
+| Key | Value |
+|---|---|
+| `discord` | A Discord invite: the code, or a `discord.gg` or `discord.com/invite` link. Anything else is dropped. |
+
+A report with no keys still marks the server as EE. Unknown keys are skipped, so more can be added.
 
 ## Timing
 

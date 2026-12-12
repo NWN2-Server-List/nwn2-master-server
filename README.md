@@ -37,6 +37,8 @@ Either:
 
 The server has to answer UDP from the internet on its game port, which it already does if players can join.
 
+A server that checks in through NWN2ServerMod is listed as EE, and shows the Discord invite set as `discord` in its NWN2ServerMod config. Every other server is listed as 1.23.
+
 ## Mirrors
 
 A mirror is another copy of this service on someone else's host, so the list survives any one of them going away.
@@ -61,6 +63,7 @@ Settings are in `appsettings.json` next to the program. Relative paths are from 
   "KnownServersFile": "data/known-servers.txt",
   "BlockedFile": "data/blocked.txt",
   "StateFile": "state/servers.json",
+  "PublicAddress": "",
   "Follow": []
 }
 ```
@@ -72,6 +75,10 @@ Where the API listens.
 ### BindAddress, Port
 
 The UDP address and port for check-ins. Queries go out from the same address on a random port.
+
+### PublicAddress
+
+This host's own public address, as an IP or a name. Only needed when game servers run on the same network as the master: their check-ins then arrive from a private address, and with this set they are listed under the public one. Resolved again every 10 minutes; a name that resolves to a private address is ignored with a warning. Empty by default.
 
 ### KnownServersFile
 

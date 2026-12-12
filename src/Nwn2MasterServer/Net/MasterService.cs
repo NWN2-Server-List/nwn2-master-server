@@ -4,6 +4,8 @@
 
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Options;
 using Nwn2MasterServer.Protocol;
 using Nwn2MasterServer.Tracking;
@@ -17,6 +19,8 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
     private const int RefreshListsEverySeconds = 600;
 
     private readonly MasterOptions _options = options.Value;
+    private readonly byte[] _tokenKey = RandomNumberGenerator.GetBytes(32);
+    private IPAddress? _publicAddress;
 
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
@@ -75,17 +79,49 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
     {
         // 1.23 servers also send BMHB, BMSU, BMMO and BMDC here, and the BMAU/BMPA login checks,
         // which Skywing's master approves. None of those are answered yet.
-        if (Messages.Tag(packet) == "BMST" && Messages.ParseCheckIn(packet) is { } dataPort)
+        // Replies and the token use the real sender; the list uses the address players reach.
+        var from = ListedFrom(sender, _publicAddress);
+        switch (Messages.Tag(packet))
         {
-            log.LogDebug("Check-in from {Sender} for port {Port}", sender, dataPort);
-            Send(master, Messages.CheckInReply, sender);
-            tracker.OnCheckIn(sender, dataPort);
-        }
-        else
-        {
-            log.LogDebug("Ignored {Tag} from {Sender}", Messages.Tag(packet), sender);
+            case "BMST" when Messages.ParseCheckIn(packet) is { } dataPort:
+                log.LogDebug("Check-in from {Sender} for port {Port}, listed at {Address}", sender, dataPort, from.Address);
+                Send(master, Messages.CheckInReply, sender);
+                Send(master, Messages.ReportRequest(Token(sender, 0)), sender); // only NWN2ServerMod answers
+                tracker.OnCheckIn(from, dataPort);
+                break;
+            case "BMRP" when Messages.ParseReport(packet) is { } report && IsToken(report.Token, sender):
+                log.LogDebug("Report from {Sender} for port {Port}, listed at {Address}", sender, report.DataPort, from.Address);
+                tracker.OnReport(new IPEndPoint(from.Address, report.DataPort), report.Report);
+                break;
+            default:
+                log.LogDebug("Ignored {Tag} from {Sender}", Messages.Tag(packet), sender);
+                break;
         }
     }
+
+    /// A check-in from a private address is a game server on the master's own network, which the
+    /// internet reaches at the master's public address.
+    public static IPEndPoint ListedFrom(IPEndPoint sender, IPAddress? publicAddress) =>
+        publicAddress is not null && IsPrivate(sender.Address) ? new IPEndPoint(publicAddress, sender.Port) : sender;
+
+    public static bool IsPrivate(IPAddress address)
+    {
+        var b = address.GetAddressBytes();
+        return IPAddress.IsLoopback(address) || b[0] == 10 || (b[0] == 172 && (b[1] & 0xF0) == 16)
+            || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
+    }
+
+    // A check-in's sender can be forged, so a report counts only with the token sent back to that
+    // address. A token is good for the minute it was made in and the next.
+    private byte[] Token(IPEndPoint sender, int minutesAgo)
+    {
+        var minute = time.GetUtcNow().ToUnixTimeSeconds() / 60 - minutesAgo;
+        return HMACSHA256.HashData(_tokenKey, Encoding.ASCII.GetBytes($"{sender} {minute}"))[..Messages.TokenLength];
+    }
+
+    private bool IsToken(byte[] token, IPEndPoint sender) =>
+        CryptographicOperations.FixedTimeEquals(token, Token(sender, 0))
+        || CryptographicOperations.FixedTimeEquals(token, Token(sender, 1));
 
     private void OnQueryReply(byte[] packet, IPEndPoint sender)
     {
@@ -142,12 +178,29 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
     }
 
     /// Re-reads both lists and re-resolves hostnames, so a server whose IP changes is followed.
+    /// The public address is resolved the same way; if that fails the last one is kept.
     private async Task RefreshListsAsync(CancellationToken stop)
     {
         var errors = new List<string>();
         tracker.SetBlocked(ServerLists.ParseBlocked(await ReadAsync(_options.BlockedFile, errors, stop), errors));
         var known = ServerLists.ParseKnown(await ReadAsync(_options.KnownServersFile, errors, stop), errors);
         tracker.SetKnown(await ServerLists.ResolveAsync(known, errors, stop));
+
+        if (_options.PublicAddress.Length > 0)
+        {
+            var own = await ServerLists.ResolveAsync([(_options.PublicAddress, (ushort)0)], errors, stop);
+            var resolved = own.Keys.FirstOrDefault()?.Address;
+            if (resolved is not null && IsPrivate(resolved))
+            {
+                // A local DNS can answer the name with an inside address, which is no use here.
+                errors.Add($"PublicAddress {_options.PublicAddress} is a private address ({resolved}); ignored");
+            }
+            else if (resolved is not null && !resolved.Equals(_publicAddress))
+            {
+                log.LogInformation("Check-ins from private addresses are listed under {Address}", resolved);
+                _publicAddress = resolved;
+            }
+        }
 
         foreach (var error in errors)
             log.LogWarning("Server lists: {Error}", error);
