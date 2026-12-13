@@ -13,15 +13,16 @@ using Nwn2MasterServer.Tracking;
 namespace Nwn2MasterServer.Net;
 
 public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker tracker, ServerStore store,
-    TimeProvider time, ILogger<MasterService> log) : BackgroundService
+    AlertService alerts, TimeProvider time, ILogger<MasterService> log) : BackgroundService
 {
     private const int SaveEverySeconds = 60;
     private const int RefreshListsEverySeconds = 600;
 
     private readonly MasterOptions _options = options.Value;
     private readonly byte[] _tokenKey = RandomNumberGenerator.GetBytes(32);
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 1 << 20 };
-    private string[] _blockedLines = [], _knownLines = [];
+    private readonly CheckInLimit _checkIns = new(time);
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private readonly Dictionary<string, string[]> _fetched = []; // each list's last copy from ListsUrl
     private IPAddress? _publicAddress;
 
     protected override async Task ExecuteAsync(CancellationToken stop)
@@ -86,6 +87,8 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
         switch (Messages.Tag(packet))
         {
             case "BMST" when Messages.ParseCheckIn(packet) is { } dataPort:
+                if (!MayCheckIn(sender.Address))
+                    break;
                 log.LogDebug("Check-in from {Sender} for port {Port}, listed at {Address}", sender, dataPort, from.Address);
                 Send(master, Messages.CheckInReply, sender);
                 Send(master, Messages.ReportRequest(Token(sender, 0)), sender); // only NWN2ServerMod answers
@@ -113,6 +116,17 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
                 log.LogDebug("Ignored {Tag} from {Sender}", Messages.Tag(packet), sender);
                 break;
         }
+    }
+
+    /// Drops check-ins over the limit, and says so the first time in a minute.
+    private bool MayCheckIn(IPAddress sender)
+    {
+        var verdict = _checkIns.Take(sender);
+        if (verdict == CheckInLimit.Verdict.Flood)
+            alerts.Post($"Check-ins from {sender} went over {CheckInLimit.PerAddress} a minute; the rest this minute are dropped.");
+        else if (verdict == CheckInLimit.Verdict.Full)
+            alerts.Post($"Check-ins came from {CheckInLimit.MaxAddresses} addresses this minute; new ones are dropped until the next.");
+        return verdict == CheckInLimit.Verdict.Allowed;
     }
 
     /// A check-in from a private address is a game server on the master's own network, which the
@@ -203,10 +217,9 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
     private async Task RefreshListsAsync(CancellationToken stop)
     {
         var errors = new List<string>();
-        _blockedLines = await ReadAsync(_options.BlockedFile, errors, stop) ?? _blockedLines;
-        _knownLines = await ReadAsync(_options.KnownServersFile, errors, stop) ?? _knownLines;
-        tracker.SetBlocked(ServerLists.ParseBlocked(_blockedLines, errors));
-        tracker.SetKnown(await ServerLists.ResolveAsync(ServerLists.ParseKnown(_knownLines, errors), errors, stop));
+        tracker.SetBlocked(ServerLists.ParseBlocked(await ReadAsync(_options.BlockedFile, errors, stop), errors));
+        var known = ServerLists.ParseKnown(await ReadAsync(_options.KnownServersFile, errors, stop), errors);
+        tracker.SetKnown(await ServerLists.ResolveAsync(known, errors, stop));
 
         if (_options.PublicAddress.Length > 0)
         {
@@ -228,20 +241,36 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
             log.LogWarning("Server lists: {Error}", error);
     }
 
-    /// A list's lines, from a file or from a URL that every mirror can share. Null if it can't
-    /// be read, and the caller keeps the copy it has.
-    private async Task<string[]?> ReadAsync(string list, List<string> errors, CancellationToken stop)
+    /// A list from ListsUrl when that's set, else the file here.
+    private async Task<string[]> ReadAsync(string file, List<string> errors, CancellationToken stop)
     {
+        if (_options.ListsUrl.Length > 0 && await FetchAsync(file, errors, stop) is { } fetched)
+            return fetched;
         try
         {
-            return Uri.TryCreate(list, UriKind.Absolute, out var url) && url.Scheme is "http" or "https"
-                ? (await _http.GetStringAsync(url, stop)).Split('\n')
-                : await File.ReadAllLinesAsync(MasterOptions.Resolve(list), stop);
+            return await File.ReadAllLinesAsync(MasterOptions.Resolve(file), stop);
         }
-        catch (Exception e) when (e is IOException or HttpRequestException || !stop.IsCancellationRequested && e is OperationCanceledException)
+        catch (IOException e)
         {
-            errors.Add($"{list} wasn't read ({e.Message}); keeping the last copy");
-            return null;
+            errors.Add(e.Message);
+            return [];
+        }
+    }
+
+    /// While ListsUrl can't be reached, the last copy it gave is kept, so a blocked server stays
+    /// blocked. Null before the first copy.
+    private async Task<string[]?> FetchAsync(string file, List<string> errors, CancellationToken stop)
+    {
+        var url = _options.ListsUrl.TrimEnd('/') + "/" + Path.GetFileName(file);
+        try
+        {
+            return _fetched[file] = (await _http.GetStringAsync(url, stop)).Split('\n');
+        }
+        catch (Exception e) when (e is HttpRequestException or FormatException or InvalidOperationException
+            || (e is OperationCanceledException && !stop.IsCancellationRequested))
+        {
+            errors.Add($"{url}: {e.Message}");
+            return _fetched.GetValueOrDefault(file);
         }
     }
 }

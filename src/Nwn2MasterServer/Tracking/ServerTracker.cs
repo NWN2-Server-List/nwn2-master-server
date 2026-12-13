@@ -2,23 +2,34 @@
 // The rules follow Skywing's NWServerTracker.cs and NWGameServer.cs (see NOTICE).
 
 using System.Net;
-using Microsoft.Extensions.Options;
+using Nwn2MasterServer.Net;
 using Nwn2MasterServer.Protocol;
 
 namespace Nwn2MasterServer.Tracking;
 
-public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider time, ILogger<ServerTracker> log)
+public sealed class ServerTracker(TimeProvider time, AlertService alerts, ILogger<ServerTracker> log)
 {
     // Skywing's timings.
     private static readonly TimeSpan OfflineAfter = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan PollJitter = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan OfflineRetry = TimeSpan.FromHours(1);
-    private static readonly TimeSpan ForgetAfter = TimeSpan.FromDays(7);
+
+    // A server no mirror has heard from for a day is dropped, by every mirror alike.
+    private static readonly TimeSpan ForgetAfter = TimeSpan.FromDays(1);
+
+    // A server another mirror heard from more recently is left to that one until it has been quiet this long, well
+    // inside the 5 minutes to offline; then this mirror polls it as well.
+    private static readonly TimeSpan StandBy = TimeSpan.FromMinutes(2);
 
     private static readonly TimeSpan KnownRetry = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan CheckInTimeout = TimeSpan.FromMinutes(2);
-    private const int MaxServers = 2000; // bounds what forged check-ins can add
+    public const int MaxServers = 2000; // bounds what forged check-ins can add
+
+    // The most servers on one address in the list was 4 (2026-12-13), and a check-in can add two
+    // entries: the port it names and the port it came from. Twice the 8 that makes, so one host
+    // can't fill the list.
+    private const int MaxPerAddress = 16;
 
     private sealed class Entry
     {
@@ -30,9 +41,6 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
     private readonly Dictionary<IPEndPoint, Entry> _servers = [];
     private Dictionary<IPEndPoint, KnownServer> _known = [];
     private HashSet<string> _blocked = [];
-
-    // A mirror that follows another waits for its first copy before polling anything.
-    private bool _following = options.Value.Follow.Length > 0;
 
     /// Restores a previous run's servers.
     public void Load(IEnumerable<ServerState> saved)
@@ -55,35 +63,19 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
         lock (_lock)
         {
             _known = known;
-            if (!_following)
-                ApplyKnown();
-        }
-    }
-
-    /// Replaces the list with a copy of another mirror's. Nothing is polled while following.
-    public void Follow(IEnumerable<ServerState> servers)
-    {
-        lock (_lock)
-        {
-            if (!_following)
-                log.LogInformation("A mirror is answering again; polling stopped");
-            _following = true;
-            _servers.Clear();
-            foreach (var state in servers.Where(s => s.Listed && !IsBlocked(s.Endpoint)))
-                _servers[state.Endpoint] = new Entry { State = state };
-        }
-    }
-
-    /// Starts polling, because no mirror answers.
-    public void TakeOver()
-    {
-        lock (_lock)
-        {
-            if (!_following)
-                return;
-            _following = false;
             ApplyKnown();
-            log.LogWarning("No mirror answers; polling {Count} servers", _servers.Count);
+        }
+    }
+
+    /// Takes in another mirror's list. A server new here is added, and one the other mirror heard from more recently
+    /// takes its copy and is left to it until it has gone quiet for StandBy.
+    public void Merge(IEnumerable<ServerState> servers, string from)
+    {
+        lock (_lock)
+        {
+            var now = time.GetUtcNow();
+            foreach (var theirs in servers)
+                MergeOne(theirs, from, now);
         }
     }
 
@@ -104,8 +96,6 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
     {
         lock (_lock)
         {
-            if (_following)
-                return;
             if (dataPort != 0)
                 Track(new IPEndPoint(sender.Address, dataPort));
             if (sender.Port != dataPort)
@@ -140,7 +130,10 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
         lock (_lock)
         {
             if (Polled(sender) is { } entry)
+            {
+                SayIfNew(entry.State, name);
                 Seen(entry, entry.State with { Name = name });
+            }
         }
     }
 
@@ -169,9 +162,6 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
         var due = new List<(IPEndPoint, bool)>();
         lock (_lock)
         {
-            if (_following)
-                return due;
-
             var now = time.GetUtcNow();
             foreach (var (endpoint, entry) in _servers.ToList())
             {
@@ -212,7 +202,44 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
             return _servers.Values.Select(e => e.State).Where(s => s.Listed).ToList();
     }
 
-    private Entry? Polled(IPEndPoint sender) => _following ? null : _servers.GetValueOrDefault(sender);
+    private Entry? Polled(IPEndPoint sender) => _servers.GetValueOrDefault(sender);
+
+    private void MergeOne(ServerState theirs, string from, DateTimeOffset now)
+    {
+        if (!theirs.Listed || theirs.LastSeen is not { } reported || IsBlocked(theirs.Endpoint))
+            return;
+        var seen = reported < now ? reported : now; // a clock ahead can't keep a server listed past the day
+        if (now - seen >= ForgetAfter)
+            return;
+
+        var online = now - seen < OfflineAfter;
+        var copy = theirs with
+        {
+            ListedAs = _known.GetValueOrDefault(theirs.Endpoint),
+            Online = online,
+            Report = online ? theirs.Report : null,
+            LastSeen = seen,
+        };
+        if (_servers.TryGetValue(theirs.Endpoint, out var entry))
+        {
+            if (entry.State.LastSeen >= seen)
+                return;
+            entry.State = copy with { FirstSeen = entry.State.FirstSeen };
+        }
+        else
+        {
+            if (!HasRoom(theirs.Endpoint))
+                return;
+            _servers[theirs.Endpoint] = entry = new Entry { State = copy };
+            SayIfFull(theirs.Endpoint);
+            if (copy.Name.Length > 0)
+                alerts.Post($"{NewServer(copy, copy.Name)} Listed by {from}.");
+        }
+
+        // Left to the mirror that heard from it, until it goes quiet there.
+        if (entry.NextPoll < seen + StandBy)
+            entry.NextPoll = seen + StandBy;
+    }
 
     private void ApplyKnown()
     {
@@ -234,13 +261,39 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
             if (entry.State is { Online: false, Listed: true })
                 entry.NextPoll = now;
         }
-        else if (!IsBlocked(endpoint) && _servers.Count < MaxServers)
+        else if (!IsBlocked(endpoint) && HasRoom(endpoint))
         {
             var known = _known.GetValueOrDefault(endpoint);
             var state = new ServerState { Endpoint = endpoint, ListedAs = known?.Line, World = known?.World ?? "", FirstSeen = now };
             _servers[endpoint] = new Entry { State = state, NextPoll = now };
+            SayIfFull(endpoint);
         }
     }
+
+    /// Room in the list, and on its address unless it's in the known list.
+    private bool HasRoom(IPEndPoint endpoint) =>
+        _servers.Count < MaxServers && (_known.ContainsKey(endpoint) || CountAt(endpoint.Address) < MaxPerAddress);
+
+    private int CountAt(IPAddress address) => _servers.Keys.Count(e => e.Address.Equals(address));
+
+    /// Said once, when the list or an address has just filled up: a person may want to block it.
+    private void SayIfFull(IPEndPoint added)
+    {
+        if (_servers.Count == MaxServers)
+            alerts.Post($"The list is full ({MaxServers}); new servers are refused until some are forgotten.");
+        if (!_known.ContainsKey(added) && CountAt(added.Address) == MaxPerAddress)
+            alerts.Post($"{added.Address} has {MaxPerAddress} servers and check-ins; more from it are refused until some are forgotten.");
+    }
+
+    /// A listed server named for the first time is new to this master.
+    private void SayIfNew(ServerState state, string name)
+    {
+        if (state is { Listed: true, Name: "" } && name.Length > 0)
+            alerts.Post(NewServer(state, name));
+    }
+
+    private static string NewServer(ServerState state, string name) =>
+        $"New server {AlertService.Quote(name)} at {state.Address}, module {AlertService.Quote(state.Info!.ModuleName)}.";
 
     private void Seen(Entry entry, ServerState updated)
     {

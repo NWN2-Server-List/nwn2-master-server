@@ -3,7 +3,7 @@ NWN2 master server and public server list API, based on Skywing's open-source ma
 
 It listens for server check-ins on UDP 6121, queries every server it knows with the same messages the game's own server browser uses, and serves the result as JSON for websites, forums and bots. Nothing has to be installed on a game server.
 
-One mirror polls; everything else reads the API. Don't run a second public poller against the same servers. Run a [mirror](#mirrors) instead.
+Mirrors share the polling, one at a time for each server; everything else reads the API. Don't run a second public poller against the same servers. Run a [mirror](#mirrors) instead.
 
 ## Requirements
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
@@ -30,10 +30,11 @@ Then open <http://127.0.0.1:5080/api/v1/servers>. It also runs unchanged as a Wi
 
 ## Getting a Server Listed
 
-Either:
+Any of:
 
-- add its `host:port` to [data/known-servers.txt](data/known-servers.txt) with a pull request, or
-- run [NWN2ServerMod](https://github.com/NWN2Modding/NWN2ServerMod) with its check-in pointed at this master.
+- add its `host:port` to [data/known-servers.txt](data/known-servers.txt) with a pull request,
+- run [NWN2ServerMod](https://github.com/NWN2Modding/NWN2ServerMod) with its check-in pointed at this master, or
+- on a 1.23 server with NWNX4, run [xp_serverlist](plugins/xp_serverlist), which checks in with the masters in [data/masters.txt](data/masters.txt).
 
 The server has to answer UDP from the internet on its game port, which it already does if players can join.
 
@@ -47,13 +48,25 @@ A server whose outgoing traffic leaves from a different address than players use
 
 A mirror is another copy of this service on someone else's host, so the list survives any one of them going away.
 
-- A mirror with a `Follow` list copies the list from the first of those mirrors that answers, every 30 seconds, and polls nothing.
-- If none answers for 2 minutes it polls for itself, and stops when one answers again.
+- A mirror with a `Follow` list takes in those mirrors' lists every 30 seconds, so a server that checks in with any of them is listed on all.
+- Each server keeps the copy of the mirror that heard from it last, and when that was (`last_seen` in `/api/v1/servers`, `last_heartbeat` in the Scry list).
+- A server one mirror keeps hearing from is left to that mirror. The others poll it only once it has gone 2 minutes without news, so one mirror going away loses nothing.
+- A server no mirror has heard from for a day is dropped by every mirror, and none takes it back from another.
 - Mirrors that can't reach each other each poll. That only costs the game servers a few extra packets.
 
 Pages and bots find the mirrors in [data/mirrors.txt](data/mirrors.txt) and try them in order. Add yours with a pull request once it's running.
 
-Servers check in with the mirror that polls. A follower answers check-ins but doesn't act on them until it takes over.
+A server can check in with any mirror.
+
+## Limits and Alerts
+
+So that no one host can flood the list:
+
+- An address holds at most 16 entries: its servers, and check-ins still waiting for an answer. A server in the known list is always added.
+- An address may check in 30 times a minute. Past that its check-ins are dropped unanswered until the next minute, so forged ones can't aim the answers at someone else.
+- The list holds at most 2000 servers.
+
+When one of these is reached, and for each new server (one taken in from another mirror too), the master logs an alert, and posts it to Discord if [AlertWebhook](#alertwebhook) is set. A server that shouldn't be listed goes in [data/blocked.txt](data/blocked.txt) by pull request; with [ListsUrl](#listsurl) set, every mirror picks it up at its next fetch.
 
 ## Configuration
 
@@ -68,7 +81,9 @@ Settings are in `appsettings.json` next to the program. Relative paths are from 
   "BlockedFile": "data/blocked.txt",
   "StateFile": "state/servers.json",
   "PublicAddress": "",
-  "Follow": []
+  "Follow": [],
+  "ListsUrl": "",
+  "AlertWebhook": ""
 }
 ```
 
@@ -109,7 +124,15 @@ Where listed servers are saved once a minute, so a restart keeps the ones that c
 
 ### Follow
 
-The mirrors to copy the list from, in order, as base URLs (`"https://list.example.org"`). Empty means this mirror always polls. See [Mirrors](#mirrors).
+The other mirrors whose lists this one takes in, as base URLs (`"https://list.example.org"`). Empty means this mirror lists only the servers that check in with it and the known ones. See [Mirrors](#mirrors).
+
+### ListsUrl
+
+Where to fetch `known-servers.txt` and `blocked.txt` from instead of the files above, such as this repository's data folder: `https://raw.githubusercontent.com/NWN2-Server-List/nwn2-master-server/main/data/`. Fetched every 10 minutes, so a merged pull request reaches every mirror without a new build. While it can't be reached the last copy is kept; until the first, the files above are used. Empty by default.
+
+### AlertWebhook
+
+A Discord webhook URL that [alerts](#limits-and-alerts) are posted to, gathered every 10 seconds. Server names are shown as code, and no one is pinged. Anyone with the URL can post to the channel, so set it outside the files you share, such as in the environment variable `Master__AlertWebhook`. Empty by default: alerts are only logged. Each mirror alerts for every server new to its own list, so with several mirrors of your own, set it on one of them.
 
 ## API
 

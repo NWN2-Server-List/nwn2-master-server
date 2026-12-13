@@ -1,0 +1,7 @@
+# Masters a server checks in with. xp_serverlist (plugins/xp_serverlist) sends each one "BMST" and the game port on
+# UDP 6121 about once a minute, and reads this file at start and hourly. One host or host:port a line; text after # is a
+# comment. Skywing's master is not here: xp_bugfix checks in with it already.
+list.sundren.duckdns.org
+servers.nwn2legends.com
+nwn2servers.chrisvall.com
+nwn2servers.bgtscc.net

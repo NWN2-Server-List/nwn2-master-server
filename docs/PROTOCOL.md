@@ -57,6 +57,9 @@ players.
 
 A server that answers at both ports is kept at the one it reports.
 
+An address holds at most 16 entries, its servers and its check-ins still waiting for an answer, so
+one host can't fill the list. A server in `data/known-servers.txt` is always added.
+
 A check-in or report from a private or loopback address is a game server on the master's own
 network. With `PublicAddress` set it is listed under that address; replies and the token still go
 to the address it came from.
@@ -66,7 +69,8 @@ to the address it came from.
 A report is how the master knows a server is EE, and where the Discord link comes from. Only
 NWN2ServerMod sends one, so a 1.23 server never has one.
 
-1. The master answers every check-in with `BMSR`, then `BMRQ` + an 8-byte token.
+1. The master answers a check-in with `BMSR`, then `BMRQ` + an 8-byte token, up to 30 a minute
+   from one address (see [Timing](#timing)).
 2. NWN2ServerMod answers from the same socket with `BMRP`: the token, WORD game port, then pairs
    of str8 key and str8 value to the end of the packet.
 3. The master keeps the report for the server at that port until the next one, or until the
@@ -103,7 +107,10 @@ as EE or given a Discord link. A private address is only accepted from a private
 | What | When |
 |---|---|
 | Query an online server | every 15 s + a random 0–30 s |
-| Offline | 5 minutes after its last reply |
+| Offline | 5 minutes after its last reply to any mirror |
 | Retry an offline server in the known list | every 5 minutes |
-| Retry any other offline server | hourly; forgotten after 7 days |
+| Retry any other offline server | hourly; forgotten a day after its last reply to any mirror |
 | Forget a check-in that never answers | 2 minutes |
+| Take in the lists of the mirrors in `Follow` | every 30 s |
+| A server another mirror heard from more recently | left to that mirror until it has been quiet 2 minutes |
+| Check-ins from one address | at most 30 a minute; the rest are dropped unanswered until the next |
