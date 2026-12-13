@@ -127,6 +127,10 @@ A Discord webhook URL that [alerts](#limits-and-alerts) are posted to, gathered 
 
 See [docs/API.md](docs/API.md). The message formats are in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
+## Discord Bot
+
+[discord-bot](discord-bot) is a bot any server can run: it shows the server's player count as its Discord status, or the total of a world's servers, and answers `/population`. Its README has the setup steps.
+
 ## Credit
 
 The protocol handling and listing rules follow Skywing's NWNMasterServer. See [NOTICE](NOTICE).
