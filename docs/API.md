@@ -14,7 +14,7 @@ The list: online servers first, then by players.
 | Query | Default | Meaning |
 |---|---|---|
 | `online` | `1` | `0` includes offline servers |
-| `q` | | Match on name, module or address |
+| `q` | | Match on name, module, address or world |
 
 ```json
 {
@@ -33,6 +33,7 @@ The list: online servers first, then by players.
       "pwc_url": "",
       "discord_url": "https://discord.gg/example",
       "edition": "ee",
+      "world": "",
       "online": true,
       "last_seen": "2026-12-11T23:38:45.0902012+00:00",
       "players": { "active": 8, "max": 96 },
@@ -62,6 +63,7 @@ The list: online servers first, then by players.
 | `module_url`, `pwc_url` | As the module set them, often without `http://` |
 | `edition` | `ee` if the server reports to this mirror through NWN2ServerMod, else `1.23`. An EE server without NWN2ServerMod, with an old one, or that reports only to other mirrors (see the README's Mirrors), shows as `1.23`. |
 | `discord_url` | The server's invite as `https://discord.gg/<code>`, or empty. EE servers only. |
+| `world` | The world the server is part of, or empty. Servers of one world carry the same name, whatever its case; a page can show them together. From the server's line in `known-servers.txt` if that names one, else from its report. |
 | `game_type_name` | The game's own label for `game_type` (below) |
 | `expansions_mask` | Raw bits |
 | `online`, `last_seen` | Offline 5 minutes after the last reply |
@@ -98,5 +100,5 @@ changed. Online servers only; every value is a string.
 | Path | Returns |
 |---|---|
 | `GET /products` | `["NWN2"]` |
-| `GET /servers/NWN2` | An array of objects with `server_name`, `server_address`, `online`, `last_heartbeat`, `active_player_count`, `maximum_player_count`, `module_name`, `module_description`, `module_url`, `server_description`, `pwc_url`, `game_type`, `build_number`, `minimum_level`, `maximum_level`, `pvp_level`, `password_protected`, `local_vault`, `player_pause`, `elc_enforced`, and this API's `discord_url` and `edition` |
+| `GET /servers/NWN2` | An array of objects with `server_name`, `server_address`, `online`, `last_heartbeat`, `active_player_count`, `maximum_player_count`, `module_name`, `module_description`, `module_url`, `server_description`, `pwc_url`, `game_type`, `build_number`, `minimum_level`, `maximum_level`, `pvp_level`, `password_protected`, `local_vault`, `player_pause`, `elc_enforced`, and this API's `discord_url`, `edition` and `world` |
 | `GET /count/NWN2` | Players online, as `["28"]` |

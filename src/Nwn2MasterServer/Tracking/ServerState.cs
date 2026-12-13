@@ -12,6 +12,9 @@ public sealed record ServerState
     /// Its line in the known-servers file (play.example.org:5121), if it has one.
     public string? ListedAs { get; init; }
 
+    /// The world that file gives it. A server that reports can name its own, in Report.
+    public string World { get; init; } = "";
+
     public string Name { get; init; } = "";
     public ServerInfo? Info { get; init; }
     public ServerDetails? Details { get; init; }

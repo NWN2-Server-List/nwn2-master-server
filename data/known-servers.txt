@@ -1,3 +1,5 @@
 # Servers the master always polls. One host:port per line; text after # is a comment.
+# A world with several servers can be named after a |, the same on each of its lines:
+#   play.example.org:5121 | Example World
 # Use a hostname if the server has one, so the entry follows it when its IP changes.
 # Add yours with a pull request.

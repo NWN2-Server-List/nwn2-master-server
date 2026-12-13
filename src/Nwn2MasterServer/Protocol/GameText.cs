@@ -39,4 +39,11 @@ public static class GameText
         }
         return text[..length];
     }
+
+    /// A world's name as it is shown: one line of at most 64 characters, quotes around it dropped.
+    public static string World(string text)
+    {
+        var name = new string(text.Where(c => !char.IsControl(c)).ToArray()).Trim().Trim('"').Trim();
+        return name.Length > 64 ? name[..64].TrimEnd() : name;
+    }
 }

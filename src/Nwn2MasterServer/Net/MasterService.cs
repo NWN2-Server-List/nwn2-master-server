@@ -242,7 +242,7 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
 
         if (_options.PublicAddress.Length > 0)
         {
-            var own = await ServerLists.ResolveAsync([(_options.PublicAddress, (ushort)0)], errors, stop);
+            var own = await ServerLists.ResolveAsync([(_options.PublicAddress, (ushort)0, "")], errors, stop);
             var resolved = own.Keys.FirstOrDefault()?.Address;
             if (resolved is not null && IsPrivate(resolved))
             {

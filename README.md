@@ -48,6 +48,8 @@ The server has to answer UDP from the internet on its game port, which it alread
 
 A server that checks in through NWN2ServerMod is listed as EE, and shows the Discord invite set as `discord` in its NWN2ServerMod config, on each master it checks in with (its `master_servers`). Every other server is listed as 1.23. See [Mirrors](#mirrors) for how the other mirrors show it.
 
+A world that runs several servers can have them listed together: give each the same world name, as `world_name` in its NWN2ServerMod config, or after a `|` on its line in `known-servers.txt` (`play.example.org:5121 | Example World`). The API passes the name on as `world`; a name in the file wins over a reported one. Each mirror takes a server's address and world from its own known list, so mirrors show the same when they read the same list ([ListsUrl](#listsurl)).
+
 A server whose outgoing traffic leaves from a different address than players use, as behind a cloud load balancer with separate outbound NAT, sets `listed_address` in its NWN2ServerMod config to the address and port players use.
 
 ## Mirrors
@@ -56,7 +58,7 @@ A mirror is another copy of this service on someone else's host, so the list sur
 
 - A mirror with a `Follow` list reads those mirrors' lists every 30 seconds for servers it doesn't have, and asks each one itself, as if it had checked in. It lists a server once the server answers it, so a server that checks in with any mirror is listed on all.
 - Nothing another mirror says about a server is kept, so a mirror can't pass on made-up servers or change a real one. Each mirror shows what the server told it, `last_seen` in `/api/v1/servers` (`last_heartbeat` in the Scry list) included.
-- So an EE server shows as EE, with its Discord link, only on the mirrors it reports to: the ones NWN2ServerMod checks in with, and, with `listed_address` set, every mirror, as one that hears of it from another asks it for its own report every 5 minutes. On the rest it shows as 1.23.
+- So an EE server shows as EE, with its Discord link and the world it reports, only on the mirrors it reports to: the ones NWN2ServerMod checks in with, and, with `listed_address` set, every mirror, as one that hears of it from another asks it for its own report every 5 minutes. On the rest it shows as 1.23, with the world from that mirror's known list if it names one.
 - At most 15 new servers from one mirror's list are asked each time, as many a minute as one address may check in, and as many again that this mirror has as offline. At most 16 MB of the list is read.
 - A mirror's list names public IPv4 addresses only, as a report states one: a private address counts only from a mirror whose URL is on a private network or this machine.
 - Every mirror polls every server it lists, so one mirror going away loses nothing. That costs a game server three small queries every 15 to 45 seconds for each mirror, the queries a player's server browser sends.
@@ -111,7 +113,7 @@ This host's own public address, as an IP or a name. Only needed when game server
 
 ### KnownServersFile
 
-Servers that are always polled, one `host:port` per line. Re-read every 10 minutes, and hostnames are resolved again each time, so an entry follows a server whose IP changes.
+Servers that are always polled, one `host:port` per line, optionally followed by `|` and the world the server is part of. Re-read every 10 minutes, and hostnames are resolved again each time, so an entry follows a server whose IP changes.
 
 ### BlockedFile
 
@@ -136,6 +138,10 @@ A Discord webhook URL that [alerts](#limits-and-alerts) are posted to, gathered 
 ## API
 
 See [docs/API.md](docs/API.md). The message formats are in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+## Discord Bot
+
+[discord-bot](discord-bot) is a bot any server can run: it shows the server's player count as its Discord status, or the total of a world's servers, and answers `/population`. Its README has the setup steps.
 
 ## Credit
 
