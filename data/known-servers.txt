@@ -5,7 +5,7 @@
 # Add yours with a pull request.
 game.bgtscc.net:5121 | Baldur's Gate the Sword Coast Chronicles
 game.bgtscc.net:5122 | Baldur's Gate the Sword Coast Chronicles
-game.bgtscc.net:5123
+game.bgtscc.net:5123 | Baldur's Gate the Sword Coast Chronicles
 72.95.137.35:5121 | Realms of Trinity
 72.95.137.35:5122 | Realms of Trinity
 72.95.137.35:5123 | Realms of Trinity
