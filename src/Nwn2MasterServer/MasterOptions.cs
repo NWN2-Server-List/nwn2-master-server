@@ -16,6 +16,13 @@ public sealed class MasterOptions
     /// Mirrors to copy the list from instead of polling, first that answers.
     public string[] Follow { get; set; } = [];
 
+    /// Where to fetch known-servers.txt and blocked.txt from instead of the files here, such as
+    /// this repository's data folder, so a merged pull request reaches every mirror.
+    public string ListsUrl { get; set; } = "";
+
+    /// A Discord webhook that alerts are posted to as well as logged.
+    public string AlertWebhook { get; set; } = "";
+
     /// Relative paths are from the program's folder.
     public static string Resolve(string path) => Path.Combine(AppContext.BaseDirectory, path);
 }

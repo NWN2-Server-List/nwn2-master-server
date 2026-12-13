@@ -3,11 +3,13 @@
 
 using System.Net;
 using Microsoft.Extensions.Options;
+using Nwn2MasterServer.Net;
 using Nwn2MasterServer.Protocol;
 
 namespace Nwn2MasterServer.Tracking;
 
-public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider time, ILogger<ServerTracker> log)
+public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider time, AlertService alerts,
+    ILogger<ServerTracker> log)
 {
     // Skywing's timings.
     private static readonly TimeSpan OfflineAfter = TimeSpan.FromMinutes(5);
@@ -18,7 +20,12 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
 
     private static readonly TimeSpan KnownRetry = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan CheckInTimeout = TimeSpan.FromMinutes(2);
-    private const int MaxServers = 2000; // bounds what forged check-ins can add
+    public const int MaxServers = 2000; // bounds what forged check-ins can add
+
+    // The most servers on one address in the list was 4 (2026-12-13), and a check-in can add two
+    // entries: the port it names and the port it came from. Twice the 8 that makes, so one host
+    // can't fill the list.
+    private const int MaxPerAddress = 16;
 
     private sealed class Entry
     {
@@ -140,7 +147,10 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
         lock (_lock)
         {
             if (Polled(sender) is { } entry)
+            {
+                SayIfNew(entry.State, name);
                 Seen(entry, entry.State with { Name = name });
+            }
         }
     }
 
@@ -231,11 +241,34 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
             if (entry.State is { Online: false, Listed: true })
                 entry.NextPoll = now;
         }
-        else if (!IsBlocked(endpoint) && _servers.Count < MaxServers)
+        else if (!IsBlocked(endpoint) && HasRoom(endpoint))
         {
             var state = new ServerState { Endpoint = endpoint, ListedAs = _known.GetValueOrDefault(endpoint), FirstSeen = now };
             _servers[endpoint] = new Entry { State = state, NextPoll = now };
+            SayIfFull(endpoint);
         }
+    }
+
+    /// Room in the list, and on its address unless it's in the known list.
+    private bool HasRoom(IPEndPoint endpoint) =>
+        _servers.Count < MaxServers && (_known.ContainsKey(endpoint) || CountAt(endpoint.Address) < MaxPerAddress);
+
+    private int CountAt(IPAddress address) => _servers.Keys.Count(e => e.Address.Equals(address));
+
+    /// Said once, when the list or an address has just filled up: a person may want to block it.
+    private void SayIfFull(IPEndPoint added)
+    {
+        if (_servers.Count == MaxServers)
+            alerts.Post($"The list is full ({MaxServers}); new servers are refused until some are forgotten.");
+        if (!_known.ContainsKey(added) && CountAt(added.Address) == MaxPerAddress)
+            alerts.Post($"{added.Address} has {MaxPerAddress} servers and check-ins; more from it are refused until some are forgotten.");
+    }
+
+    /// A listed server named for the first time is new to this master.
+    private void SayIfNew(ServerState state, string name)
+    {
+        if (state is { Listed: true, Name: "" } && name.Length > 0)
+            alerts.Post($"New server {AlertService.Quote(name)} at {state.Address}, module {AlertService.Quote(state.Info!.ModuleName)}.");
     }
 
     private void Seen(Entry entry, ServerState updated)

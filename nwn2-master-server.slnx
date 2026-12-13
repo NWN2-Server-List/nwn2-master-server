@@ -8,6 +8,7 @@
   <Folder Name="/data/">
     <File Path="data/blocked.txt" />
     <File Path="data/known-servers.txt" />
+    <File Path="data/masters.txt" />
     <File Path="data/mirrors.txt" />
   </Folder>
   <Folder Name="/docs/">

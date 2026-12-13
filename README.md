@@ -30,10 +30,11 @@ Then open <http://127.0.0.1:5080/api/v1/servers>. It also runs unchanged as a Wi
 
 ## Getting a Server Listed
 
-Either:
+Any of:
 
-- add its `host:port` to [data/known-servers.txt](data/known-servers.txt) with a pull request, or
-- run [NWN2ServerMod](https://github.com/NWN2Modding/NWN2ServerMod) with its check-in pointed at this master.
+- add its `host:port` to [data/known-servers.txt](data/known-servers.txt) with a pull request,
+- run [NWN2ServerMod](https://github.com/NWN2Modding/NWN2ServerMod) with its check-in pointed at this master, or
+- on a 1.23 server with NWNX4, run [xp_serverlist](plugins/xp_serverlist), which checks in with the masters in [data/masters.txt](data/masters.txt).
 
 The server has to answer UDP from the internet on its game port, which it already does if players can join.
 
@@ -53,6 +54,16 @@ Pages and bots find the mirrors in [data/mirrors.txt](data/mirrors.txt) and try 
 
 Servers check in with the mirror that polls. A follower answers check-ins but doesn't act on them until it takes over.
 
+## Limits and Alerts
+
+So that no one host can flood the list:
+
+- An address holds at most 16 entries: its servers, and check-ins still waiting for an answer. A server in the known list is always added.
+- An address may check in 30 times a minute. Past that its check-ins are dropped unanswered until the next minute, so forged ones can't aim the answers at someone else.
+- The list holds at most 2000 servers.
+
+When one of these is reached, and for each new server, the master logs an alert, and posts it to Discord if [AlertWebhook](#alertwebhook) is set. A server that shouldn't be listed goes in [data/blocked.txt](data/blocked.txt) by pull request; with [ListsUrl](#listsurl) set, every mirror picks it up at its next fetch.
+
 ## Configuration
 
 Settings are in `appsettings.json` next to the program. Relative paths are from the program's folder.
@@ -66,7 +77,9 @@ Settings are in `appsettings.json` next to the program. Relative paths are from 
   "BlockedFile": "data/blocked.txt",
   "StateFile": "state/servers.json",
   "PublicAddress": "",
-  "Follow": []
+  "Follow": [],
+  "ListsUrl": "",
+  "AlertWebhook": ""
 }
 ```
 
@@ -97,6 +110,14 @@ Where listed servers are saved once a minute, so a restart keeps the ones that c
 ### Follow
 
 The mirrors to copy the list from, in order, as base URLs (`"https://list.example.org"`). Empty means this mirror always polls. See [Mirrors](#mirrors).
+
+### ListsUrl
+
+Where to fetch `known-servers.txt` and `blocked.txt` from instead of the files above, such as this repository's data folder: `https://raw.githubusercontent.com/NWN2-Server-List/nwn2-master-server/main/data/`. Fetched every 10 minutes, so a merged pull request reaches every mirror without a new build. While it can't be reached the last copy is kept; until the first, the files above are used. Empty by default.
+
+### AlertWebhook
+
+A Discord webhook URL that [alerts](#limits-and-alerts) are posted to, gathered every 10 seconds. Server names are shown as code, and no one is pinged. Anyone with the URL can post to the channel, so set it outside the files you share, such as in the environment variable `Master__AlertWebhook`. Empty by default: alerts are only logged.
 
 ## API
 

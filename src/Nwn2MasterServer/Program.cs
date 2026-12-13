@@ -15,8 +15,10 @@ builder.Services.Configure<MasterOptions>(builder.Configuration.GetSection("Mast
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<ServerTracker>();
 builder.Services.AddSingleton<ServerStore>();
+builder.Services.AddSingleton<AlertService>();
 builder.Services.AddHostedService<MasterService>();
 builder.Services.AddHostedService<FollowService>();
+builder.Services.AddHostedService(services => services.GetRequiredService<AlertService>());
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower);
 builder.Services.AddCors(o => o.AddDefaultPolicy(policy => policy.AllowAnyOrigin()));
 
