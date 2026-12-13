@@ -1,5 +1,5 @@
-// Keeps one mirror polling. A mirror with a Follow list copies the list from the first of those
-// that answers, and polls for itself only while none does.
+// Shares the list with the mirrors in Follow: every 30 seconds each one's list is taken in, so a server that checks in
+// with any of them is listed on all (ServerTracker.Merge).
 
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -11,10 +11,10 @@ namespace Nwn2MasterServer.Net;
 public sealed class FollowService(IOptions<MasterOptions> options, ServerTracker tracker, TimeProvider time,
     ILogger<FollowService> log) : BackgroundService
 {
-    private static readonly TimeSpan CopyEvery = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan TakeOverAfter = TimeSpan.FromMinutes(2); // well inside the 5 minutes to offline
+    private static readonly TimeSpan MergeEvery = TimeSpan.FromSeconds(30);
 
     private readonly string[] _mirrors = options.Value.Follow;
+    private readonly Dictionary<string, bool> _answering = [];
     private readonly HttpClient _http = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
     {
         Timeout = TimeSpan.FromSeconds(10),
@@ -25,45 +25,43 @@ public sealed class FollowService(IOptions<MasterOptions> options, ServerTracker
         if (_mirrors.Length == 0)
             return;
 
-        string? following = null;
-        var lastCopy = time.GetUtcNow();
-        using var timer = new PeriodicTimer(CopyEvery, time);
+        using var timer = new PeriodicTimer(MergeEvery, time);
         do
         {
-            var (mirror, servers) = await CopyAsync(stop);
-            if (servers is not null)
-            {
-                tracker.Follow(servers);
-                lastCopy = time.GetUtcNow();
-                if (mirror != following)
-                    log.LogInformation("Following {Mirror}", following = mirror);
-            }
-            else if (time.GetUtcNow() - lastCopy >= TakeOverAfter)
-            {
-                tracker.TakeOver();
-                following = null;
-            }
+            var lists = await Task.WhenAll(_mirrors.Select(mirror => FetchAsync(mirror, stop)));
+            for (var i = 0; i < _mirrors.Length; i++)
+                Take(_mirrors[i], lists[i]);
         }
         while (await timer.WaitForNextTickAsync(stop));
     }
 
-    private async Task<(string? Mirror, List<ServerState>? Servers)> CopyAsync(CancellationToken stop)
+    private void Take(string mirror, List<ServerState>? servers)
     {
-        foreach (var mirror in _mirrors)
+        if (servers is not null)
+            tracker.Merge(servers, mirror);
+
+        var answered = servers is not null;
+        if (_answering.TryGetValue(mirror, out var before) && before == answered)
+            return;
+        _answering[mirror] = answered;
+        if (answered)
+            log.LogInformation("Taking in the list of {Mirror}", mirror);
+        else
+            log.LogWarning("{Mirror} doesn't answer; its list is taken in again when it does", mirror);
+    }
+
+    private async Task<List<ServerState>?> FetchAsync(string mirror, CancellationToken stop)
+    {
+        try
         {
-            try
-            {
-                var url = mirror.TrimEnd('/') + "/api/v1/state";
-                // An empty list is a mirror that has only just started, not an empty game.
-                if (await _http.GetFromJsonAsync<List<ServerState>>(url, ServerStore.Json, stop) is { Count: > 0 } servers)
-                    return (mirror, servers);
-            }
-            catch (Exception e) when (e is HttpRequestException or JsonException or FormatException or InvalidOperationException
-                || (e is OperationCanceledException && !stop.IsCancellationRequested))
-            {
-                log.LogDebug("{Mirror} didn't answer: {Error}", mirror, e.Message);
-            }
+            var url = mirror.TrimEnd('/') + "/api/v1/state";
+            return await _http.GetFromJsonAsync<List<ServerState>>(url, ServerStore.Json, stop);
         }
-        return (null, null);
+        catch (Exception e) when (e is HttpRequestException or JsonException or FormatException or InvalidOperationException
+            || (e is OperationCanceledException && !stop.IsCancellationRequested))
+        {
+            log.LogDebug("{Mirror} didn't answer: {Error}", mirror, e.Message);
+            return null;
+        }
     }
 }

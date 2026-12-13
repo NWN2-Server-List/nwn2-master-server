@@ -132,6 +132,28 @@ inline std::vector<Master> parseMasters(std::string_view text) {
     return out;
 }
 
+// The ini's Masters line for a list, as parseMasters reads it back: host:port, with commas between.
+inline std::string mastersLine(const std::vector<Master>& masters) {
+    std::string out;
+    for (const Master& m : masters) out += (out.empty() ? "" : ", ") + m.host + ':' + std::to_string(m.port);
+    return out;
+}
+
+// The masters a round checks in with, and whether the ini's Masters line should take them.
+struct MasterChoice {
+    std::vector<Master> use;
+    bool save = false;
+};
+
+// Git's list when one was read, saved when the ini's line holds another, so a start while GitHub can't be reached still
+// has it. Else the last list used (a list that can't be read or names no master changes nothing), which at start is the
+// ini's.
+inline MasterChoice chooseMasters(const std::vector<Master>& fromGit, const std::vector<Master>& last,
+                                  const std::vector<Master>& ini, std::string_view iniLine) {
+    if (fromGit.empty()) return { last.empty() ? ini : last, false };
+    return { fromGit, mastersLine(fromGit) != iniLine };
+}
+
 // The game port nwn2server was started with: "-port 5122" on its command line (NWNX4's parameters), or 5121.
 inline uint16_t gamePort(std::string_view commandLine) {
     std::string_view arg;

@@ -10,8 +10,10 @@ masters in `data/masters.txt`, so they list it. Skywing's master is not in that 
 3. Restart the server. `xp_serverlist.txt`, next to `nwnx.ini`, says which masters answer.
 
 Nothing has to be set. The game port comes from the server's `-port` (5121 without one), and the masters from
-`data/masters.txt` in this repository, read at start and hourly, so a new master needs no new dll. An `xp_serverlist.ini`
-next to `nwnx.ini` can set them instead: see the example here.
+`data/masters.txt` in this repository, read at start and hourly, so a new master needs no new dll. Each time that list
+changes, the plugin writes it into the `Masters` line of `xp_serverlist.ini` next to `nwnx.ini` (and makes the file if
+there is none), so a start while GitHub can't be reached still checks in with it; while GitHub can't be read, the last
+list is kept. To use masters of your own instead, set `MastersUrl =` (empty) and your `Masters` line: see the example here.
 
 ## What it sends
 
@@ -21,7 +23,8 @@ The master's BMRQ is not answered: a BMRP is NWN2ServerMod's, and it marks a ser
 
 ## The log
 
-`xp_serverlist.txt` has the game port and where the masters come from at start, the masters when the list changes, and a
+`xp_serverlist.txt` has the game port and where the masters come from at start, the masters when the list changes (and when
+they are written to the ini), and a
 line for a master when its state changes: `answers`, `no answer` or `name not found`. So it stays a few lines.
 
 ## Build

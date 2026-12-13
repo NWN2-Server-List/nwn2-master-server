@@ -86,8 +86,8 @@ One server, the same object, or 404. Takes either `play.example.org:5121` or `20
 
 ## `GET /api/v1/state`
 
-Every server the mirror lists, online or not, in the form it keeps them. For mirrors that follow
-this one; the fields can change between versions.
+Every server the mirror lists, online or not, in the form it keeps them. For other mirrors, which
+take it in (`Follow`); the fields can change between versions.
 
 ## NWNList Scry paths
 

@@ -83,7 +83,33 @@ void theGamePortComesFromTheCommandLine() {
 
 }
 
+void gitsListIsUsedAndSavedToTheIni() {
+    const std::vector<Master> git = parseMasters("a.example\nb.example:7000\n");
+    const MasterChoice c = chooseMasters(git, {}, parseMasters("old.example"), "old.example");
+    check(joined(c.use) == "a.example:6121 b.example:7000", "git's list is used");
+    check(c.save, "and saved when the ini's line holds another");
+    check(chooseMasters(git, {}, {}, "").save, "and saved when the ini has no line");
+    check(!chooseMasters(git, {}, {}, mastersLine(git)).save, "not saved again once the ini holds it");
+}
+
+void theLastListIsKeptWhileGitCantBeRead() {
+    const std::vector<Master> last = parseMasters("a.example");
+    const std::vector<Master> ini = parseMasters("old.example");
+    check(joined(chooseMasters({}, last, ini, "old.example").use) == "a.example:6121", "the last list, not the ini's");
+    check(joined(chooseMasters({}, {}, ini, "old.example").use) == "old.example:6121", "at start, the ini's");
+    check(!chooseMasters({}, last, ini, "").save, "nothing is saved");
+}
+
+void theIniLineReadsBackAsTheSameList() {
+    const std::vector<Master> m = parseMasters("a.example, b.example:7000, 10.0.0.1");
+    check(joined(parseMasters(mastersLine(m))) == joined(m), "mastersLine reads back as the same list");
+    check(mastersLine(m) == "a.example:6121, b.example:7000, 10.0.0.1:6121", "host:port, with commas between");
+}
+
 int main() {
+    gitsListIsUsedAndSavedToTheIni();
+    theLastListIsKeptWhileGitCantBeRead();
+    theIniLineReadsBackAsTheSameList();
     theCheckInIsTheTagAndTheGamePortLittleEndian();
     aReplyIsBmsr();
     theMastersListIsReadInOrder();

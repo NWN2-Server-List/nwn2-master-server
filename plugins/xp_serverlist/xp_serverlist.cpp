@@ -81,7 +81,9 @@ void Log(const char* format, ...) {
 
 struct Settings {
     std::string home;                   // NWNX4's folder: the ini and the log are there
-    std::vector<sl::Master> masters;    // the ini's, used until git's list is read and when it can't be
+    std::string ini;                    // xp_serverlist.ini there
+    std::vector<sl::Master> masters;    // the ini's, used until git's list is read
+    std::string iniMasters;             // the ini's Masters line as written, empty when it has none
     std::string mastersUrl;             // data/masters.txt in git; empty for the ini's list only
     uint16_t gamePort = sl::DefaultGamePort;
 };
@@ -97,16 +99,17 @@ Settings ReadSettings(const std::string& home) {
     const std::string ini = home + "\\xp_serverlist.ini";
     const UINT port = GetPrivateProfileIntA(Section, "Port", 0, ini.c_str());
     s.home = home;
+    s.ini = ini;
     s.masters = sl::parseMasters(IniValue(ini, "Masters", DefaultMasters));
+    s.iniMasters = IniValue(ini, "Masters", "");
     s.mastersUrl = IniValue(ini, "MastersUrl", DefaultMastersUrl);
     s.gamePort = (port > 0 && port <= 65535) ? uint16_t(port) : sl::gamePort(GetCommandLineA());
     return s;
 }
 
 std::string Names(const std::vector<sl::Master>& masters) {
-    std::string out;
-    for (const sl::Master& m : masters) out += (out.empty() ? "" : ", ") + m.host + ':' + std::to_string(m.port);
-    return out.empty() ? "none" : out;
+    const std::string line = sl::mastersLine(masters);
+    return line.empty() ? "none" : line;
 }
 
 // ---- data/masters.txt from git ----
@@ -156,24 +159,39 @@ bool HttpsGet(const std::string& url, std::string& body) {
     return ok;
 }
 
-// The masters a round checks in with: git's list when it can be read (hourly), else the ini's.
+// The masters a round checks in with: git's list when it can be read (hourly), else the last one, at start the ini's.
 struct MasterList {
     std::vector<sl::Master> masters;
+    std::string iniLine;                // the ini's Masters line as last read or written
     std::string logged;                 // the list as last logged, so a line comes only when it changes
     DWORD readAt = 0;
     bool tried = false;
 };
 
+// Git's list into the ini's Masters line, so a start while GitHub can't be reached checks in with it.
+void SaveMasters(const Settings& s, MasterList& list) {
+    const std::string line = sl::mastersLine(list.masters);
+    if (!WritePrivateProfileStringA(Section, "Masters", line.c_str(), s.ini.c_str())) {
+        Log("masters: could not write %s (error %lu)", s.ini.c_str(), GetLastError());
+        return;
+    }
+    list.iniLine = line;
+    Log("masters: written to %s", s.ini.c_str());
+}
+
 void RefreshMasters(const Settings& s, MasterList& list) {
     const DWORD now = GetTickCount();
     if (list.tried && now - list.readAt < ListEveryMs) return;
+    const char* kept = list.tried ? " (the last list: git's can't be read)" : " (the ini's list)";
     list.tried = true;
     list.readAt = now;
     std::string body;
     std::vector<sl::Master> fromGit;
     if (!s.mastersUrl.empty() && HttpsGet(s.mastersUrl, body)) fromGit = sl::parseMasters(body);
-    list.masters = fromGit.empty() ? s.masters : fromGit;
-    const std::string line = Names(list.masters) + (fromGit.empty() ? " (the ini's list)" : " (git's list)");
+    const sl::MasterChoice choice = sl::chooseMasters(fromGit, list.masters, s.masters, list.iniLine);
+    list.masters = choice.use;
+    if (choice.save) SaveMasters(s, list);
+    const std::string line = Names(list.masters) + (fromGit.empty() ? kept : " (git's list)");
     if (line == list.logged) return;
     list.logged = line;
     Log("masters: %s", line.c_str());
@@ -289,6 +307,7 @@ void Run(const Settings s) {
         return;
     }
     MasterList list;
+    list.iniLine = s.iniMasters;
     std::map<std::string, Heard> heard;
     for (;;) {
         RefreshMasters(s, list);

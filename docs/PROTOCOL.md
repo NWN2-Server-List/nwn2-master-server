@@ -106,8 +106,10 @@ as EE or given a Discord link. A private address is only accepted from a private
 | What | When |
 |---|---|
 | Query an online server | every 15 s + a random 0–30 s |
-| Offline | 5 minutes after its last reply |
+| Offline | 5 minutes after its last reply to any mirror |
 | Retry an offline server in the known list | every 5 minutes |
-| Retry any other offline server | hourly; forgotten after 7 days |
+| Retry any other offline server | hourly; forgotten a day after its last reply to any mirror |
 | Forget a check-in that never answers | 2 minutes |
+| Take in the lists of the mirrors in `Follow` | every 30 s |
+| A server another mirror heard from more recently | left to that mirror until it has been quiet 2 minutes |
 | Check-ins from one address | at most 30 a minute; the rest are dropped unanswered until the next |

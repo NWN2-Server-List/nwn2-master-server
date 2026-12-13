@@ -13,7 +13,8 @@ public sealed class MasterOptions
     /// from a private address; with this set it is listed under the public one instead.
     public string PublicAddress { get; set; } = "";
 
-    /// Mirrors to copy the list from instead of polling, first that answers.
+    /// Other mirrors, whose lists are taken in every 30 seconds, so a server that checks in with any of them is
+    /// listed here too.
     public string[] Follow { get; set; } = [];
 
     /// Where to fetch known-servers.txt and blocked.txt from instead of the files here, such as
