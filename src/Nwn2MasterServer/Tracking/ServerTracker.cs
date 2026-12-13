@@ -213,9 +213,11 @@ public sealed class ServerTracker(TimeProvider time, AlertService alerts, ILogge
             return;
 
         var online = now - seen < OfflineAfter;
+        var known = _known.GetValueOrDefault(theirs.Endpoint);
         var copy = theirs with
         {
-            ListedAs = _known.GetValueOrDefault(theirs.Endpoint),
+            ListedAs = known?.Line,
+            World = known?.World ?? "",
             Online = online,
             Report = online ? theirs.Report : null,
             LastSeen = seen,

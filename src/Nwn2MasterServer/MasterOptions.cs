@@ -5,8 +5,6 @@ public sealed class MasterOptions
 {
     public string BindAddress { get; set; } = "0.0.0.0";
     public int Port { get; set; } = 6121;
-
-    /// Each list is a file or an http(s) URL.
     public string KnownServersFile { get; set; } = "data/known-servers.txt";
     public string BlockedFile { get; set; } = "data/blocked.txt";
     public string StateFile { get; set; } = "state/servers.json";
