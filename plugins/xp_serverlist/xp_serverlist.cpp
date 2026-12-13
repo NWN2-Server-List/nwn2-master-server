@@ -56,8 +56,10 @@ constexpr std::size_t MaxReplyBytes = 512;           // BMSR is 8 bytes, BMRQ 12
 constexpr std::size_t FunctionClassBytes = 128;      // NWNX4's buffer (xp_bgtscc writes up to 128 there)
 constexpr char FunctionClass[] = "SERVERLIST";
 constexpr char Section[] = "ServerList";
-// The masters when neither the ini nor git says otherwise: Sundren's and ours, as data/masters.txt was first written.
-constexpr char DefaultMasters[] = "list.sundren.duckdns.org, nwn2servers.chrisvall.com, nwn2servers.bgtscc.net";
+// The masters when neither the ini nor git says otherwise: data/masters.txt's list as of c569c62 (Sundren's, nwn2legends',
+// ours).
+constexpr char DefaultMasters[] =
+    "list.sundren.duckdns.org, servers.nwn2legends.com, nwn2servers.chrisvall.com, nwn2servers.bgtscc.net";
 constexpr char DefaultMastersUrl[] =
     "https://raw.githubusercontent.com/NWN2-Server-List/nwn2-master-server/main/data/masters.txt";
 
