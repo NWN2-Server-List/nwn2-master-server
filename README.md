@@ -39,6 +39,8 @@ The server has to answer UDP from the internet on its game port, which it alread
 
 A server that checks in through NWN2ServerMod is listed as EE, and shows the Discord invite set as `discord` in its NWN2ServerMod config. Every other server is listed as 1.23.
 
+A server whose outgoing traffic leaves from a different address than players use, as behind a cloud load balancer with separate outbound NAT, sets `listed_address` in its NWN2ServerMod config to the address and port players use.
+
 ## Mirrors
 
 A mirror is another copy of this service on someone else's host, so the list survives any one of them going away.

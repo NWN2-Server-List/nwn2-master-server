@@ -90,8 +90,22 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
                 tracker.OnCheckIn(from, dataPort);
                 break;
             case "BMRP" when Messages.ParseReport(packet) is { } report && IsToken(report.Token, sender):
-                log.LogDebug("Report from {Sender} for port {Port}, listed at {Address}", sender, report.DataPort, from.Address);
-                tracker.OnReport(new IPEndPoint(from.Address, report.DataPort), report.Report);
+                if (report.Address is { } stated && !stated.Equals(sender))
+                {
+                    // The server says players reach it somewhere else. Anyone could say that, so
+                    // nothing is kept from this report: that address is asked for its own.
+                    if (MayState(stated.Address, sender.Address))
+                    {
+                        log.LogDebug("Report from {Sender} states {Address}; asking there", sender, stated);
+                        tracker.OnCheckIn(stated, (ushort)stated.Port);
+                        Send(master, Messages.ReportRequest(Token(stated, 0)), stated);
+                    }
+                    break;
+                }
+
+                var server = report.Address ?? new IPEndPoint(from.Address, report.DataPort);
+                log.LogDebug("Report from {Sender}, listed at {Server}", sender, server);
+                tracker.OnReport(server, report.Report);
                 break;
             default:
                 log.LogDebug("Ignored {Tag} from {Sender}", Messages.Tag(packet), sender);
@@ -110,6 +124,11 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
         return IPAddress.IsLoopback(address) || b[0] == 10 || (b[0] == 172 && (b[1] & 0xF0) == 16)
             || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254);
     }
+
+    /// An address on a private network may only be stated from one, so the master can't be sent
+    /// knocking on its own network.
+    public static bool MayState(IPAddress stated, IPAddress sender) =>
+        stated.GetAddressBytes()[0] is > 0 and < 224 && (!IsPrivate(stated) || IsPrivate(sender));
 
     // A check-in's sender can be forged, so a report counts only with the token sent back to that
     // address. A token is good for the minute it was made in and the next.

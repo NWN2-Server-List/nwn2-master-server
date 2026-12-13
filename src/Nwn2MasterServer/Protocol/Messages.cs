@@ -1,5 +1,7 @@
 // The master and server-query messages. Layouts follow Skywing's NWMasterServer.cs (see NOTICE).
 
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -65,19 +67,25 @@ public static class Messages
     }
 
     /// BMRP: the token, the game port, then key and value strings to the end. Unknown keys are skipped.
-    public static (byte[] Token, ushort DataPort, ServerReport Report)? ParseReport(ReadOnlySpan<byte> packet)
+    /// Address is where the server says players reach it, as an IPv4 address and port.
+    public static (byte[] Token, ushort DataPort, ServerReport Report, IPEndPoint? Address)? ParseReport(
+        ReadOnlySpan<byte> packet)
     {
         var r = new PacketReader(packet);
         var token = r.Bytes(TokenLength).ToArray();
         var port = r.UInt16();
         var report = new ServerReport("");
+        IPEndPoint? address = null;
         while (r.More)
         {
             var (key, value) = (r.Str8(), r.Str8());
             if (key == "discord")
                 report = report with { DiscordInvite = Invite.Match(value.Trim()).Groups[1].Value };
+            else if (key == "address" && IPEndPoint.TryParse(value.Trim(), out var stated)
+                && stated is { AddressFamily: AddressFamily.InterNetwork, Port: not 0 })
+                address = stated;
         }
-        return r.Ok ? (token, port, report) : null;
+        return r.Ok ? (token, port, report, address) : null;
     }
 
     public static ServerInfo? ParseInfo(ReadOnlySpan<byte> packet)

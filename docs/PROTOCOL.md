@@ -78,8 +78,24 @@ its address. A token is good for a minute or two.
 | Key | Value |
 |---|---|
 | `discord` | A Discord invite: the code, or a `discord.gg` or `discord.com/invite` link. Anything else is dropped. |
+| `address` | Where players reach the server, as `IPv4:port`. See below. Anything else is dropped. |
 
 A report with no keys still marks the server as EE. Unknown keys are skipped, so more can be added.
+
+### A server whose check-ins leave from another address
+
+Behind a load balancer with separate outbound NAT, a server answers players and queries from its
+public address, but anything it starts itself, the check-in included, leaves from another one. It
+states the public address in its report as `address`.
+
+1. A report that states an address other than its sender's is not kept. The master starts
+   querying the stated address and sends `BMRQ` there, on the game port, with a token for it.
+2. NWN2ServerMod answers that `BMRQ` from the game socket, so the reply comes from the stated
+   address like a query reply does.
+3. A report whose sender is the address it states is kept for that address.
+
+So stating an address gets it queried and no more; only the server at that address can be marked
+as EE or given a Discord link. A private address is only accepted from a private sender.
 
 ## Timing
 
