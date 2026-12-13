@@ -60,7 +60,7 @@ The list: online servers first, then by players.
 | `players.active` | 0 when offline |
 | `pvp` | `none`, `party` or `full` |
 | `module_url`, `pwc_url` | As the module set them, often without `http://` |
-| `edition` | `ee` if the server reports through NWN2ServerMod, else `1.23`. An EE server without NWN2ServerMod, or with an old one, shows as `1.23`. |
+| `edition` | `ee` if the server reports to this mirror through NWN2ServerMod, else `1.23`. An EE server without NWN2ServerMod, with an old one, or that reports only to other mirrors (see the README's Mirrors), shows as `1.23`. |
 | `discord_url` | The server's invite as `https://discord.gg/<code>`, or empty. EE servers only. |
 | `game_type_name` | The game's own label for `game_type` (below) |
 | `expansions_mask` | Raw bits |
@@ -87,7 +87,8 @@ One server, the same object, or 404. Takes either `play.example.org:5121` or `20
 ## `GET /api/v1/state`
 
 Every server the mirror lists, online or not, in the form it keeps them. For other mirrors, which
-take it in (`Follow`); the fields can change between versions.
+read it for servers to ask (`Follow`) and keep nothing else from it; the fields can change between
+versions.
 
 ## NWNList Scry paths
 

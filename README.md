@@ -3,7 +3,7 @@ NWN2 master server and public server list API, based on Skywing's open-source ma
 
 It listens for server check-ins on UDP 6121, queries every server it knows with the same messages the game's own server browser uses, and serves the result as JSON for websites, forums and bots. Nothing has to be installed on a game server.
 
-Mirrors share the polling, one at a time for each server; everything else reads the API. Don't run a second public poller against the same servers. Run a [mirror](#mirrors) instead.
+Each mirror polls the servers it lists; everything else reads the API. Don't run a second public poller against the same servers. Run a [mirror](#mirrors) instead.
 
 ## Requirements
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
@@ -28,6 +28,14 @@ Then open <http://127.0.0.1:5080/api/v1/servers>. It also runs unchanged as a Wi
 - UDP `6121` has to be reachable from the internet for check-ins.
 - The API listens on localhost only. Put a reverse proxy such as Caddy in front of it for HTTPS.
 
+## Tests
+
+```
+dotnet run --project tests/Nwn2MasterServer.Tests
+```
+
+It prints each failure, then `passed: 0 failure(s)`, and returns how many there were. The network tests use UDP and HTTP on 127.0.0.1 only, with test masters on UDP 46121 and 46122.
+
 ## Getting a Server Listed
 
 Any of:
@@ -38,7 +46,7 @@ Any of:
 
 The server has to answer UDP from the internet on its game port, which it already does if players can join.
 
-A server that checks in through NWN2ServerMod is listed as EE, and shows the Discord invite set as `discord` in its NWN2ServerMod config. Every other server is listed as 1.23.
+A server that checks in through NWN2ServerMod is listed as EE, and shows the Discord invite set as `discord` in its NWN2ServerMod config, on each master it checks in with (its `master_servers`). Every other server is listed as 1.23. See [Mirrors](#mirrors) for how the other mirrors show it.
 
 A server whose outgoing traffic leaves from a different address than players use, as behind a cloud load balancer with separate outbound NAT, sets `listed_address` in its NWN2ServerMod config to the address and port players use.
 
@@ -46,11 +54,13 @@ A server whose outgoing traffic leaves from a different address than players use
 
 A mirror is another copy of this service on someone else's host, so the list survives any one of them going away.
 
-- A mirror with a `Follow` list takes in those mirrors' lists every 30 seconds, so a server that checks in with any of them is listed on all.
-- Each server keeps the copy of the mirror that heard from it last, and when that was (`last_seen` in `/api/v1/servers`, `last_heartbeat` in the Scry list).
-- A server one mirror keeps hearing from is left to that mirror. The others poll it only once it has gone 2 minutes without news, so one mirror going away loses nothing.
-- A server no mirror has heard from for a day is dropped by every mirror, and none takes it back from another.
-- Mirrors that can't reach each other each poll. That only costs the game servers a few extra packets.
+- A mirror with a `Follow` list reads those mirrors' lists every 30 seconds for servers it doesn't have, and asks each one itself, as if it had checked in. It lists a server once the server answers it, so a server that checks in with any mirror is listed on all.
+- Nothing another mirror says about a server is kept, so a mirror can't pass on made-up servers or change a real one. Each mirror shows what the server told it, `last_seen` in `/api/v1/servers` (`last_heartbeat` in the Scry list) included.
+- So an EE server shows as EE, with its Discord link, only on the mirrors it reports to: the ones NWN2ServerMod checks in with, and, with `listed_address` set, every mirror, as one that hears of it from another asks it for its own report every 5 minutes. On the rest it shows as 1.23.
+- At most 15 new servers from one mirror's list are asked each time, as many a minute as one address may check in, and as many again that this mirror has as offline. At most 16 MB of the list is read.
+- A mirror's list names public IPv4 addresses only, as a report states one: a private address counts only from a mirror whose URL is on a private network or this machine.
+- Every mirror polls every server it lists, so one mirror going away loses nothing. That costs a game server three small queries every 15 to 45 seconds for each mirror, the queries a player's server browser sends.
+- A server not heard from for a day is dropped.
 
 Pages and bots find the mirrors in [data/mirrors.txt](data/mirrors.txt) and try them in order. Add yours with a pull request once it's running.
 
@@ -60,11 +70,13 @@ A server can check in with any mirror.
 
 So that no one host can flood the list:
 
-- An address holds at most 16 entries: its servers, and check-ins still waiting for an answer. A server in the known list is always added.
-- An address may check in 30 times a minute. Past that its check-ins are dropped unanswered until the next minute, so forged ones can't aim the answers at someone else.
-- The list holds at most 2000 servers.
+- An address lists at most 8 servers. A server in the known list is always added.
+- An address holds at most 16 check-ins still waiting for an answer; past that a new one takes the place of its oldest.
+- An address may check in 30 times a minute. Past that its check-ins are dropped unanswered until the next minute, so forged ones can't aim the answers at someone else. A report that states another address counts as a check-in for its sender, and for the address it states, apart from that address's own check-ins.
+- The list holds at most 2000 servers. When it's full, a new server takes the place of the check-in that has waited longest; a listed server never gives way.
+- Each description and link a server sends is kept to 8192 bytes.
 
-When one of these is reached, and for each new server (one taken in from another mirror too), the master logs an alert, and posts it to Discord if [AlertWebhook](#alertwebhook) is set. A server that shouldn't be listed goes in [data/blocked.txt](data/blocked.txt) by pull request; with [ListsUrl](#listsurl) set, every mirror picks it up at its next fetch.
+The master logs an alert when the list or an address is full, when an address goes over 30 a minute, when a mirror's list has more than 100 servers new here, and for each new server, and posts it to Discord if [AlertWebhook](#alertwebhook) is set. A server that shouldn't be listed goes in [data/blocked.txt](data/blocked.txt) by pull request; with [ListsUrl](#listsurl) set, every mirror picks it up at its next fetch.
 
 ## Configuration
 
@@ -103,7 +115,7 @@ Servers that are always polled, one `host:port` per line. Re-read every 10 minut
 
 ### BlockedFile
 
-Servers that are never listed, one `ip` or `ip:port` per line. Re-read every 10 minutes.
+Servers that are never listed, one `ip`, `ip:port` or range such as `192.0.2.0/24` per line. Re-read every 10 minutes.
 
 ### StateFile
 
@@ -111,7 +123,7 @@ Where listed servers are saved once a minute, so a restart keeps the ones that c
 
 ### Follow
 
-The other mirrors whose lists this one takes in, as base URLs (`"https://list.example.org"`). Empty means this mirror lists only the servers that check in with it and the known ones. See [Mirrors](#mirrors).
+The other mirrors whose lists this one reads for servers to ask, as base URLs (`"https://list.example.org"`). Empty means this mirror lists only the servers that check in with it and the known ones. See [Mirrors](#mirrors).
 
 ### ListsUrl
 

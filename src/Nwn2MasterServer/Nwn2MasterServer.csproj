@@ -12,6 +12,10 @@
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nwn2MasterServer.Tests" />
+  </ItemGroup>
+
   <!-- The known and blocked lists ship with the program. -->
   <ItemGroup>
     <None Include="..\..\data\known-servers.txt;..\..\data\blocked.txt" Link="data\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

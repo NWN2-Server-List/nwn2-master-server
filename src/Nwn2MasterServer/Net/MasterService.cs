@@ -21,6 +21,7 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
     private readonly MasterOptions _options = options.Value;
     private readonly byte[] _tokenKey = RandomNumberGenerator.GetBytes(32);
     private readonly CheckInLimit _checkIns = new(time);
+    private readonly CheckInLimit _stated = new(time); // reports stating an address, by the address stated
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
     private readonly Dictionary<string, string[]> _fetched = []; // each list's last copy from ListsUrl
     private IPAddress? _publicAddress;
@@ -40,7 +41,7 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
             await Task.WhenAll(
                 ReceiveAsync(master, (packet, sender) => OnMasterPacket(master, packet, sender), stop),
                 ReceiveAsync(query, OnQueryReply, stop),
-                PollAsync(query, stop));
+                PollAsync(master, query, stop));
         }
         finally
         {
@@ -98,8 +99,10 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
                 if (report.Address is { } stated && !stated.Equals(sender))
                 {
                     // The server says players reach it somewhere else. Anyone could say that, so
-                    // nothing is kept from this report: that address is asked for its own.
-                    if (MayState(stated.Address, sender.Address))
+                    // nothing is kept from this report: that address is asked for its own. That
+                    // counts as a check-in, for the sender and for the address it states.
+                    if (MayState(stated.Address, sender.Address) && MayCheckIn(sender.Address)
+                        && MayAsk(stated.Address))
                     {
                         log.LogDebug("Report from {Sender} states {Address}; asking there", sender, stated);
                         tracker.OnCheckIn(stated, (ushort)stated.Port);
@@ -126,6 +129,18 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
             alerts.Post($"Check-ins from {sender} went over {CheckInLimit.PerAddress} a minute; the rest this minute are dropped.");
         else if (verdict == CheckInLimit.Verdict.Full)
             alerts.Post($"Check-ins came from {CheckInLimit.MaxAddresses} addresses this minute; new ones are dropped until the next.");
+        return verdict == CheckInLimit.Verdict.Allowed;
+    }
+
+    /// A stated address is asked as if it had checked in, so as often. It is counted apart from its own check-ins, so
+    /// reports stating it can't use those up.
+    private bool MayAsk(IPAddress stated)
+    {
+        var verdict = _stated.Take(stated);
+        if (verdict == CheckInLimit.Verdict.Flood)
+            alerts.Post($"Reports stated {stated} more than {CheckInLimit.PerAddress} times a minute; the rest this minute are dropped.");
+        else if (verdict == CheckInLimit.Verdict.Full)
+            alerts.Post($"Reports stated {CheckInLimit.MaxAddresses} addresses this minute; new ones are dropped until the next.");
         return verdict == CheckInLimit.Verdict.Allowed;
     }
 
@@ -174,7 +189,7 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
         }
     }
 
-    private async Task PollAsync(Socket query, CancellationToken stop)
+    private async Task PollAsync(Socket master, Socket query, CancellationToken stop)
     {
         var port = (ushort)_options.Port;
         byte[] info = Messages.InfoRequest(port), name = Messages.NameRequest(port), details = Messages.DetailsRequest(port);
@@ -182,7 +197,7 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), time);
         for (var second = 1; await timer.WaitForNextTickAsync(stop); second++)
         {
-            foreach (var (server, listed) in tracker.TakeDue())
+            foreach (var (server, listed, askReport) in tracker.TakeDue())
             {
                 // Name and details only once it has answered, so a forged check-in costs one small packet.
                 Send(query, info, server);
@@ -191,6 +206,10 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
                     Send(query, name, server);
                     Send(query, details, server);
                 }
+
+                // Another mirror has a report from it and this one doesn't. Reports come in on the check-in socket.
+                if (askReport)
+                    Send(master, Messages.ReportRequest(Token(server, 0)), server);
             }
 
             if (second % SaveEverySeconds == 0)

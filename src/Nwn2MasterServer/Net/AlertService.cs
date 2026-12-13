@@ -27,7 +27,18 @@ public sealed class AlertService(IOptions<MasterOptions> options, TimeProvider t
     {
         log.LogWarning("{Alert}", alert);
         if (_webhook.Length > 0)
-            _queue.Writer.TryWrite(alert);
+            _queue.Writer.TryWrite(Fit(alert));
+    }
+
+    /// Cut to fit a message with its line break, so a long alert can't hold up the ones after it.
+    private static string Fit(string alert)
+    {
+        if (alert.Length < MaxMessage)
+            return alert;
+        var end = MaxMessage - "...\n".Length;
+        if (char.IsHighSurrogate(alert[end - 1]))
+            end--;
+        return alert[..end] + "...";
     }
 
     /// Server text as inline code, so no markdown, link or line break in it takes effect.
@@ -51,8 +62,8 @@ public sealed class AlertService(IOptions<MasterOptions> options, TimeProvider t
         }
     }
 
-    /// As many queued alerts as fit in one message, one a line. Each is far shorter than a message.
-    private string TakeMessage()
+    /// As many queued alerts as fit in one message, one a line. Each fits in one (Fit).
+    internal string TakeMessage()
     {
         var message = new StringBuilder();
         while (_queue.Reader.TryPeek(out var alert) && message.Length + alert.Length < MaxMessage)

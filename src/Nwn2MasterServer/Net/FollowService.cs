@@ -1,5 +1,5 @@
-// Shares the list with the mirrors in Follow: every 30 seconds each one's list is taken in, so a server that checks in
-// with any of them is listed on all (ServerTracker.Merge).
+// Hears of servers from the mirrors in Follow: every 30 seconds each one's list is read for servers to ask
+// (ServerTracker.Merge), so a server that checks in with any of them is listed on all, once it answers each.
 
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -13,11 +13,15 @@ public sealed class FollowService(IOptions<MasterOptions> options, ServerTracker
 {
     private static readonly TimeSpan MergeEvery = TimeSpan.FromSeconds(30);
 
+    // Every server a list can hold at 8 KB each. The live mirrors' lists were 29 KB for 21 servers (2026-12-13).
+    private const int MaxListBytes = ServerTracker.MaxServers * 8192;
+
     private readonly string[] _mirrors = options.Value.Follow;
     private readonly Dictionary<string, bool> _answering = [];
     private readonly HttpClient _http = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
     {
         Timeout = TimeSpan.FromSeconds(10),
+        MaxResponseContentBufferSize = MaxListBytes, // a mirror that sends more isn't read
     };
 
     protected override async Task ExecuteAsync(CancellationToken stop)

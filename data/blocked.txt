@@ -1,2 +1,2 @@
-# Servers that are never listed. One ip or ip:port per line, with a comment saying why.
+# Servers that are never listed. One ip, ip:port or range (192.0.2.0/24) per line, with a comment saying why.
 # Changed by pull request, so the reason is public.

@@ -19,8 +19,8 @@ public ref struct PacketReader(ReadOnlySpan<byte> packet)
     /// A string with a 1-byte length.
     public string Str8() => GameText.Decode(Take(Byte()));
 
-    /// A string with a 4-byte length.
-    public string Str32() => GameText.Decode(Take((int)Math.Min(UInt32(), int.MaxValue)));
+    /// A string with a 4-byte length, cut to GameText.MaxBytes.
+    public string Str32() => GameText.Cut(GameText.Decode(Take((int)Math.Min(UInt32(), int.MaxValue))));
 
     private ReadOnlySpan<byte> Take(int count)
     {

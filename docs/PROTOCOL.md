@@ -46,19 +46,23 @@ players.
 - Text is Windows-1252 from most servers and UTF-8 from some. The master reads valid UTF-8 as
   UTF-8 and anything else as Windows-1252.
 - Names can contain colour tags such as `<c=#FF0000>`.
-- A `BNDR` can be several KB.
+- A `BNDR` can be several KB. The master keeps up to 8192 bytes of each of its strings, as UTF-8.
 
 ## Listing
 
-1. The master learns of a server from a check-in or from `data/known-servers.txt`.
+1. The master learns of a server from a check-in, from `data/known-servers.txt`, or from another
+   mirror's list (`Follow`), which it treats like a check-in: public IPv4 only, as a stated
+   address below. Nothing else in that list is kept.
 2. It sends `BNXI`. For a check-in it tries both the port in the packet and the port the packet
    came from, for NATs that move the port.
 3. The server is listed when it answers. From then on it gets all three queries.
 
 A server that answers at both ports is kept at the one it reports.
 
-An address holds at most 16 entries, its servers and its check-ins still waiting for an answer, so
-one host can't fill the list. A server in `data/known-servers.txt` is always added.
+An address lists at most 8 servers, so one host can't fill the list, and holds at most 16
+check-ins still waiting for an answer; past that a new one takes the place of its oldest. When the
+list is full (2000), a new server takes the place of the check-in that has waited longest. A
+listed server never gives way, and a server in `data/known-servers.txt` is always added.
 
 A check-in or report from a private or loopback address is a game server on the master's own
 network. With `PublicAddress` set it is listed under that address; replies and the token still go
@@ -75,6 +79,12 @@ NWN2ServerMod sends one, so a 1.23 server never has one.
    of str8 key and str8 value to the end of the packet.
 3. The master keeps the report for the server at that port until the next one, or until the
    server is offline.
+
+A server that only another mirror has a report from (`Follow`) is sent `BMRQ` by this one too,
+with its next query, on the game port and with a token for it, every 5 minutes. NWN2ServerMod
+answers it from the game socket only with `listed_address` set; otherwise it reports only to the
+masters it checks in with, and other mirrors show it as 1.23. A mirror never takes a report from
+another.
 
 A check-in's sender can be forged, so a report only counts with the token that was sent back to
 its address. A token is good for a minute or two.
@@ -94,6 +104,8 @@ states the public address in its report as `address`.
 
 1. A report that states an address other than its sender's is not kept. The master starts
    querying the stated address and sends `BMRQ` there, on the game port, with a token for it.
+   That counts as a check-in from the sender, and as one for the stated address, apart from that
+   address's own check-ins: up to 30 a minute each.
 2. NWN2ServerMod answers that `BMRQ` from the game socket, so the reply comes from the stated
    address like a query reply does.
 3. A report whose sender is the address it states is kept for that address.
@@ -106,10 +118,11 @@ as EE or given a Discord link. A private address is only accepted from a private
 | What | When |
 |---|---|
 | Query an online server | every 15 s + a random 0–30 s |
-| Offline | 5 minutes after its last reply to any mirror |
+| Offline | 5 minutes after its last reply |
 | Retry an offline server in the known list | every 5 minutes |
-| Retry any other offline server | hourly; forgotten a day after its last reply to any mirror |
+| Retry any other offline server | hourly, or with the next merge while a mirror in `Follow` hears from it; forgotten a day after its last reply |
 | Forget a check-in that never answers | 2 minutes |
-| Take in the lists of the mirrors in `Follow` | every 30 s |
-| A server another mirror heard from more recently | left to that mirror until it has been quiet 2 minutes |
+| Read the lists of the mirrors in `Follow` | every 30 s; from each, at most 15 new servers asked and 15 offline ones asked again, and at most 16 MB read |
+| Ask a server for the report another mirror has (`BMRQ`) | every 5 minutes, with its next query |
 | Check-ins from one address | at most 30 a minute; the rest are dropped unanswered until the next |
+| Reports stating one address | at most 30 a minute, each also a check-in from its sender |
