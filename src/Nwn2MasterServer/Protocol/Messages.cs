@@ -34,7 +34,7 @@ public sealed record ServerDetails(
     string PwcUrl);
 
 /// BMRP: what NWN2ServerMod reports about its server. Only EE servers send one.
-public sealed record ServerReport(string DiscordInvite);
+public sealed record ServerReport(string DiscordInvite, string World = "");
 
 public static class Messages
 {
@@ -81,6 +81,8 @@ public static class Messages
             var (key, value) = (r.Str8(), r.Str8());
             if (key == "discord")
                 report = report with { DiscordInvite = Invite.Match(value.Trim()).Groups[1].Value };
+            else if (key == "world")
+                report = report with { World = GameText.World(value) };
             else if (key == "address" && IPEndPoint.TryParse(value.Trim(), out var stated)
                 && stated is { AddressFamily: AddressFamily.InterNetwork, Port: not 0 })
                 address = stated;

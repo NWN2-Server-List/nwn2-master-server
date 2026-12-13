@@ -20,6 +20,8 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
 
     private readonly MasterOptions _options = options.Value;
     private readonly byte[] _tokenKey = RandomNumberGenerator.GetBytes(32);
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 1 << 20 };
+    private string[] _blockedLines = [], _knownLines = [];
     private IPAddress? _publicAddress;
 
     protected override async Task ExecuteAsync(CancellationToken stop)
@@ -201,13 +203,14 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
     private async Task RefreshListsAsync(CancellationToken stop)
     {
         var errors = new List<string>();
-        tracker.SetBlocked(ServerLists.ParseBlocked(await ReadAsync(_options.BlockedFile, errors, stop), errors));
-        var known = ServerLists.ParseKnown(await ReadAsync(_options.KnownServersFile, errors, stop), errors);
-        tracker.SetKnown(await ServerLists.ResolveAsync(known, errors, stop));
+        _blockedLines = await ReadAsync(_options.BlockedFile, errors, stop) ?? _blockedLines;
+        _knownLines = await ReadAsync(_options.KnownServersFile, errors, stop) ?? _knownLines;
+        tracker.SetBlocked(ServerLists.ParseBlocked(_blockedLines, errors));
+        tracker.SetKnown(await ServerLists.ResolveAsync(ServerLists.ParseKnown(_knownLines, errors), errors, stop));
 
         if (_options.PublicAddress.Length > 0)
         {
-            var own = await ServerLists.ResolveAsync([(_options.PublicAddress, (ushort)0)], errors, stop);
+            var own = await ServerLists.ResolveAsync([(_options.PublicAddress, (ushort)0, "")], errors, stop);
             var resolved = own.Keys.FirstOrDefault()?.Address;
             if (resolved is not null && IsPrivate(resolved))
             {
@@ -225,16 +228,20 @@ public sealed class MasterService(IOptions<MasterOptions> options, ServerTracker
             log.LogWarning("Server lists: {Error}", error);
     }
 
-    private static async Task<string[]> ReadAsync(string file, List<string> errors, CancellationToken stop)
+    /// A list's lines, from a file or from a URL that every mirror can share. Null if it can't
+    /// be read, and the caller keeps the copy it has.
+    private async Task<string[]?> ReadAsync(string list, List<string> errors, CancellationToken stop)
     {
         try
         {
-            return await File.ReadAllLinesAsync(MasterOptions.Resolve(file), stop);
+            return Uri.TryCreate(list, UriKind.Absolute, out var url) && url.Scheme is "http" or "https"
+                ? (await _http.GetStringAsync(url, stop)).Split('\n')
+                : await File.ReadAllLinesAsync(MasterOptions.Resolve(list), stop);
         }
-        catch (IOException e)
+        catch (Exception e) when (e is IOException or HttpRequestException || !stop.IsCancellationRequested && e is OperationCanceledException)
         {
-            errors.Add(e.Message);
-            return [];
+            errors.Add($"{list} wasn't read ({e.Message}); keeping the last copy");
+            return null;
         }
     }
 }

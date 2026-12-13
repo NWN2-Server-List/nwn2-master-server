@@ -78,6 +78,7 @@ its address. A token is good for a minute or two.
 | Key | Value |
 |---|---|
 | `discord` | A Discord invite: the code, or a `discord.gg` or `discord.com/invite` link. Anything else is dropped. |
+| `world` | The world the server is part of, for a world that runs several servers. Cut at 64 characters. |
 | `address` | Where players reach the server, as `IPv4:port`. See below. Anything else is dropped. |
 
 A report with no keys still marks the server as EE. Unknown keys are skipped, so more can be added.

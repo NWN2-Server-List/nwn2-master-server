@@ -19,6 +19,7 @@ public sealed record ServerDto(
     string PwcUrl,
     string DiscordUrl,
     string Edition,
+    string World,
     bool Online,
     DateTimeOffset? LastSeen,
     PlayersDto Players,
@@ -93,6 +94,7 @@ public static class ServerEndpoints
             PwcUrl: d?.PwcUrl ?? "",
             DiscordUrl: DiscordUrl(s),
             Edition: Edition(s),
+            World: World(s),
             Online: s.Online,
             LastSeen: s.LastSeen,
             Players: new PlayersDto(s.Online ? i.ActivePlayers : 0, i.MaxPlayers),
@@ -138,6 +140,7 @@ public static class ServerEndpoints
             ["elc_enforced"] = Text(i.Elc),
             ["discord_url"] = DiscordUrl(s),
             ["edition"] = Edition(s),
+            ["world"] = World(s),
         };
     }
 
@@ -147,11 +150,14 @@ public static class ServerEndpoints
     private static string DiscordUrl(ServerState s) =>
         s.Report is { DiscordInvite: not "" } report ? "https://discord.gg/" + report.DiscordInvite : "";
 
+    // The known-servers file's world wins, so a wrong name can be corrected there.
+    private static string World(ServerState s) => s.World is not "" ? s.World : s.Report?.World ?? "";
+
     private static bool Is(ServerState s, string address) =>
         s.Address.Equals(address, StringComparison.OrdinalIgnoreCase) || s.Endpoint.ToString() == address;
 
     private static bool Matches(ServerState s, string? q) =>
-        string.IsNullOrWhiteSpace(q) || new[] { s.Name, s.Info!.ModuleName, s.Address, s.Endpoint.ToString() }
+        string.IsNullOrWhiteSpace(q) || new[] { s.Name, s.Info!.ModuleName, s.Address, s.Endpoint.ToString(), World(s) }
             .Any(text => text.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase));
 
     private static string Text(int value) => value.ToString(CultureInfo.InvariantCulture);

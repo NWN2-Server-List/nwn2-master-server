@@ -39,6 +39,8 @@ The server has to answer UDP from the internet on its game port, which it alread
 
 A server that checks in through NWN2ServerMod is listed as EE, and shows the Discord invite set as `discord` in its NWN2ServerMod config. Every other server is listed as 1.23.
 
+A world that runs several servers can have them listed together: give each the same world name, as `world_name` in its NWN2ServerMod config, or after a `|` on its line in `known-servers.txt` (`play.example.org:5121 | Example World`). The API passes the name on as `world`; a name in the file wins over a reported one.
+
 A server whose outgoing traffic leaves from a different address than players use, as behind a cloud load balancer with separate outbound NAT, sets `listed_address` in its NWN2ServerMod config to the address and port players use.
 
 ## Mirrors
@@ -84,11 +86,22 @@ This host's own public address, as an IP or a name. Only needed when game server
 
 ### KnownServersFile
 
-Servers that are always polled, one `host:port` per line. Re-read every 10 minutes, and hostnames are resolved again each time, so an entry follows a server whose IP changes.
+Servers that are always polled, one `host:port` per line, optionally followed by `|` and the world the server is part of. Re-read every 10 minutes, and hostnames are resolved again each time, so an entry follows a server whose IP changes.
 
 ### BlockedFile
 
 Servers that are never listed, one `ip` or `ip:port` per line. Re-read every 10 minutes.
+
+### Reading the lists from a URL
+
+Either setting can be an `http` or `https` URL in place of a path. Pointed at the files in this repository, every mirror reads the same lists, and a merged pull request reaches them all within about 15 minutes with no deploy:
+
+```json
+"KnownServersFile": "https://raw.githubusercontent.com/NWN2-Server-List/nwn2-master-server/main/data/known-servers.txt",
+"BlockedFile": "https://raw.githubusercontent.com/NWN2-Server-List/nwn2-master-server/main/data/blocked.txt"
+```
+
+If a list can't be read, the last copy is kept and a warning is logged.
 
 ### StateFile
 

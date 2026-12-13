@@ -28,7 +28,7 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
 
     private readonly Lock _lock = new();
     private readonly Dictionary<IPEndPoint, Entry> _servers = [];
-    private Dictionary<IPEndPoint, string> _known = [];
+    private Dictionary<IPEndPoint, KnownServer> _known = [];
     private HashSet<string> _blocked = [];
 
     // A mirror that follows another waits for its first copy before polling anything.
@@ -49,8 +49,8 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
         }
     }
 
-    /// Replaces the known list: endpoint to its line in the file.
-    public void SetKnown(Dictionary<IPEndPoint, string> known)
+    /// Replaces the known list: endpoint to its line and world in the file.
+    public void SetKnown(Dictionary<IPEndPoint, KnownServer> known)
     {
         lock (_lock)
         {
@@ -217,7 +217,10 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
     private void ApplyKnown()
     {
         foreach (var entry in _servers.Values)
-            entry.State = entry.State with { ListedAs = _known.GetValueOrDefault(entry.State.Endpoint) };
+        {
+            var known = _known.GetValueOrDefault(entry.State.Endpoint);
+            entry.State = entry.State with { ListedAs = known?.Line, World = known?.World ?? "" };
+        }
         foreach (var endpoint in _known.Keys)
             Track(endpoint);
     }
@@ -233,7 +236,8 @@ public sealed class ServerTracker(IOptions<MasterOptions> options, TimeProvider 
         }
         else if (!IsBlocked(endpoint) && _servers.Count < MaxServers)
         {
-            var state = new ServerState { Endpoint = endpoint, ListedAs = _known.GetValueOrDefault(endpoint), FirstSeen = now };
+            var known = _known.GetValueOrDefault(endpoint);
+            var state = new ServerState { Endpoint = endpoint, ListedAs = known?.Line, World = known?.World ?? "", FirstSeen = now };
             _servers[endpoint] = new Entry { State = state, NextPoll = now };
         }
     }
