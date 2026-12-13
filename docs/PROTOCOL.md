@@ -70,12 +70,13 @@ to the address it came from.
 
 ## Reports
 
-A report is how the master knows a server is EE, and where the Discord link comes from. Only
-NWN2ServerMod sends one, so a 1.23 server never has one.
+A report is how the master knows a server is EE, and where the Discord link comes from.
+NWN2ServerMod sends one. So does xp_serverlist on a 1.23 server whose ini gives a Discord invite or
+a world, and it states edition 1.23.
 
 1. The master answers a check-in with `BMSR`, then `BMRQ` + an 8-byte token, up to 30 a minute
    from one address (see [Timing](#timing)).
-2. NWN2ServerMod answers from the same socket with `BMRP`: the token, WORD game port, then pairs
+2. The server answers from the same socket with `BMRP`: the token, WORD game port, then pairs
    of str8 key and str8 value to the end of the packet.
 3. The master keeps the report for the server at that port until the next one, or until the
    server is offline.
@@ -83,8 +84,9 @@ NWN2ServerMod sends one, so a 1.23 server never has one.
 A server that only another mirror has a report from (`Follow`) is sent `BMRQ` by this one too,
 with its next query, on the game port and with a token for it, every 5 minutes. NWN2ServerMod
 answers it from the game socket only with `listed_address` set; otherwise it reports only to the
-masters it checks in with, and other mirrors show it as 1.23. A mirror never takes a report from
-another.
+masters it checks in with, and other mirrors show it as 1.23. xp_serverlist reports only to the
+masters it checks in with: nwn2server doesn't answer a `BMRQ` on the game port. A mirror never takes
+a report from another.
 
 A check-in's sender can be forged, so a report only counts with the token that was sent back to
 its address. A token is good for a minute or two.
@@ -94,8 +96,11 @@ its address. A token is good for a minute or two.
 | `discord` | A Discord invite: the code, or a `discord.gg` or `discord.com/invite` link. Anything else is dropped. |
 | `world` | The world the server is part of, for a world that runs several servers. Cut at 64 characters. |
 | `address` | Where players reach the server, as `IPv4:port`. See below. Anything else is dropped. |
+| `edition` | `1.23`: a 1.23 server, from xp_serverlist. Any other value is dropped. |
 
-A report with no keys still marks the server as EE. Unknown keys are skipped, so more can be added.
+A report without edition `1.23`, one with no keys included, marks the server as EE. Unknown keys
+are skipped, so more can be added; a master from before `edition` skips it too, and lists a
+reporting 1.23 server as EE.
 
 ### A server whose check-ins leave from another address
 

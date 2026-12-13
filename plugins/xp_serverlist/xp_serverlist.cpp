@@ -45,7 +45,7 @@ namespace {
 
 namespace sl = serverlist;
 
-constexpr char Version[] = "1.0";
+constexpr char Version[] = "1.1";
 constexpr DWORD CheckInEveryMs = 60u * 1000u;        // a master that lost the server learns of it again within a minute
 constexpr DWORD ReplyWaitMs = 3000;                  // how long a round listens for the masters' answers
 constexpr DWORD ListEveryMs = 60u * 60u * 1000u;     // data/masters.txt is kept by hand: read hourly
@@ -88,6 +88,7 @@ struct Settings {
     std::string iniMasters;             // the ini's Masters line as written, empty when it has none
     std::string mastersUrl;             // data/masters.txt in git; empty for the ini's list only
     uint16_t gamePort = sl::DefaultGamePort;
+    sl::Report report;                  // the ini's Discord and World, sent to a master that asks (BMRQ) if either is set
 };
 
 std::string IniValue(const std::string& ini, const char* key, const char* fallback) {
@@ -106,6 +107,7 @@ Settings ReadSettings(const std::string& home) {
     s.iniMasters = IniValue(ini, "Masters", "");
     s.mastersUrl = IniValue(ini, "MastersUrl", DefaultMastersUrl);
     s.gamePort = (port > 0 && port <= 65535) ? uint16_t(port) : sl::gamePort(GetCommandLineA());
+    s.report = { IniValue(ini, "Discord", ""), IniValue(ini, "World", "") };
     return s;
 }
 
@@ -146,7 +148,7 @@ bool HttpsGet(const std::string& url, std::string& body) {
     parts.dwUrlPathLength = DWORD(std::size(path) - 1);
     body.clear();
     if (!WinHttpCrackUrl(wide.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) return false;
-    HINTERNET session = WinHttpOpen(L"xp_serverlist/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+    HINTERNET session = WinHttpOpen(L"xp_serverlist/1.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                                     WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) return false;
     WinHttpSetTimeouts(session, HttpTimeoutMs, HttpTimeoutMs, HttpTimeoutMs, HttpTimeoutMs);
@@ -206,6 +208,7 @@ struct Target {
     sockaddr_in to{};
     bool resolved = false;
     bool answered = false;
+    bool reported = false;              // its address got the report this round
 };
 
 bool SameAddress(const sockaddr_in& a, const sockaddr_in& b) {
@@ -251,9 +254,33 @@ bool WaitReadable(SOCKET s, DWORD ms) {
     return select(0, &readable, nullptr, nullptr, &wait) == 1;
 }
 
-// The answers that come within ReplyWaitMs. An answer counts for every name of the address it came from; the master's
-// BMRQ, and its queries to the port this socket sent from, are let go.
-void ListenForAnswers(SOCKET s, std::vector<Target>& targets) {
+// A BMSR counts for every name of the address it came from.
+void MarkAnswered(std::vector<Target>& targets, const sockaddr_in& from) {
+    for (Target& t : targets) t.answered = t.answered || (t.resolved && SameAddress(t.to, from));
+}
+
+// A BMRQ gets the report only from an address this round checked in with, and once a round, so a forged one sends
+// nothing elsewhere and nothing twice. Without a Discord invite or a world in the ini there is no report, as in 1.0.
+void AnswerReportRequest(SOCKET s, std::vector<Target>& targets, const sockaddr_in& from, const uint8_t* data,
+                         std::size_t size, const Settings& settings) {
+    sl::Token token{};
+    if (!sl::hasReport(settings.report) || !sl::reportRequest(data, size, token)) return;
+    bool fromMaster = false, sent = false;
+    for (const Target& t : targets) {
+        if (!t.resolved || !SameAddress(t.to, from)) continue;
+        fromMaster = true;
+        sent = sent || t.reported;
+    }
+    if (!fromMaster || sent) return;
+    const std::vector<uint8_t> packet = sl::reportPacket(token, settings.gamePort, settings.report);
+    sendto(s, reinterpret_cast<const char*>(packet.data()), int(packet.size()), 0,
+           reinterpret_cast<const sockaddr*>(&from), int(sizeof(from)));
+    for (Target& t : targets) t.reported = t.reported || (t.resolved && SameAddress(t.to, from));
+}
+
+// The answers that come within ReplyWaitMs: BMSR, and the master's BMRQ. Its queries to the port this socket sent
+// from are let go.
+void ListenForAnswers(SOCKET s, std::vector<Target>& targets, const Settings& settings) {
     const DWORD until = GetTickCount() + ReplyWaitMs;
     for (DWORD now = GetTickCount(); int(until - now) > 0 && WaitReadable(s, until - now); now = GetTickCount()) {
         uint8_t reply[MaxReplyBytes];
@@ -261,26 +288,36 @@ void ListenForAnswers(SOCKET s, std::vector<Target>& targets) {
         int fromBytes = int(sizeof(from));
         const int got = recvfrom(s, reinterpret_cast<char*>(reply), int(sizeof(reply)), 0,
                                  reinterpret_cast<sockaddr*>(&from), &fromBytes);
-        if (got <= 0 || !sl::isCheckInReply(reply, std::size_t(got))) continue;
-        for (Target& t : targets) t.answered = t.answered || (t.resolved && SameAddress(t.to, from));
+        if (got <= 0) continue;
+        if (sl::isCheckInReply(reply, std::size_t(got)))
+            MarkAnswered(targets, from);
+        else
+            AnswerReportRequest(s, targets, from, reply, std::size_t(got), settings);
     }
 }
 
-enum class Heard { Unknown, NoName, NoAnswer, Answers };
+enum class Heard { Unknown, NoName, NoAnswer, Answers, Reported };
 
 const char* Words(Heard h) {
     switch (h) {
     case Heard::NoName: return "name not found";
     case Heard::NoAnswer: return "no answer";
     case Heard::Answers: return "answers";
+    case Heard::Reported: return "answers, report sent";
     default: return "unknown";
     }
+}
+
+Heard StateOf(const Target& t) {
+    if (!t.resolved) return Heard::NoName;
+    if (!t.answered) return Heard::NoAnswer;
+    return t.reported ? Heard::Reported : Heard::Answers;
 }
 
 // A line for each master whose state changed since the last round; quiet otherwise.
 void ReportAnswers(const std::vector<Target>& targets, std::map<std::string, Heard>& heard) {
     for (const Target& t : targets) {
-        const Heard now = !t.resolved ? Heard::NoName : t.answered ? Heard::Answers : Heard::NoAnswer;
+        const Heard now = StateOf(t);
         Heard& before = heard[t.name];
         if (now == before) continue;
         before = now;
@@ -315,7 +352,7 @@ void Run(const Settings s) {
         RefreshMasters(s, list);
         std::vector<Target> targets = Resolve(list.masters);
         SendCheckIns(sock, targets, s.gamePort);
-        ListenForAnswers(sock, targets);
+        ListenForAnswers(sock, targets, s);
         ReportAnswers(targets, heard);
         Sleep(CheckInEveryMs - ReplyWaitMs);
     }
@@ -330,6 +367,9 @@ public:
         g_log = _fsopen((s.home + "\\xp_serverlist.txt").c_str(), "w", _SH_DENYWR);
         Log("xp_serverlist %s: checks in game port %u every %u s; masters read from %s", Version, unsigned(s.gamePort),
             unsigned(CheckInEveryMs / 1000), s.mastersUrl.empty() ? "the ini only" : s.mastersUrl.c_str());
+        if (sl::hasReport(s.report))
+            Log("reports to each master that asks: edition 1.23, Discord \"%s\", world \"%s\"", s.report.discord.c_str(),
+                s.report.world.c_str());
         std::thread(Run, s).detach();
         return true;
     }

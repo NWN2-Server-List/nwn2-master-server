@@ -19,7 +19,8 @@ public sealed record ServerState
     public ServerInfo? Info { get; init; }
     public ServerDetails? Details { get; init; }
 
-    /// Set while NWN2ServerMod reports, which makes the server EE. More reported data goes in this record.
+    /// Set while the server reports: NWN2ServerMod, which makes it EE, or xp_serverlist on 1.23. More reported data goes
+    /// in this record.
     public ServerReport? Report { get; init; }
 
     public bool Online { get; init; }

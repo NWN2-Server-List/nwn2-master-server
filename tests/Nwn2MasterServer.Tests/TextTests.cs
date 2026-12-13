@@ -1,6 +1,7 @@
 // Text a server sends, and the alerts that quote it.
 
 using System.Text;
+using Nwn2MasterServer.Api;
 using Nwn2MasterServer.Protocol;
 using static Nwn2MasterServer.Tests.Checks;
 using static Nwn2MasterServer.Tests.Fakes;
@@ -13,6 +14,7 @@ public static class TextTests
     {
         ADescriptionIsCutTo8192Bytes();
         ALongAlertDoesntHoldUpTheRest();
+        OnlyEdition123KeepsAReportingServer123();
     }
 
     // A BNDR text can fill a datagram; 8192 bytes of it are kept (GOAT's MaxTextBytes), cut between characters.
@@ -42,5 +44,23 @@ public static class TextTests
         var (first, second) = (alerts.TakeMessage(), alerts.TakeMessage()); // two posts, 10 s apart
         Check(first.Length is > 0 and <= 2000 && second == "The next alert.\n",
             $"after a 3000-character alert, the messages to post were {first.Length} and {second.Length} characters");
+    }
+
+    // A report keeps a server 1.23 only when it states edition 1.23, as xp_serverlist's does. NWN2ServerMod's states
+    // none and makes the server EE, as before.
+    private static void OnlyEdition123KeepsAReportingServer123()
+    {
+        var editions = string.Join(" ",
+            new[] { ("edition", "1.23"), ("edition", " 1.23 "), ("edition", "ee"), ("discord", "abc") }
+                .Select(pair => EditionOf(pair.Item1, pair.Item2)));
+        Check(editions == "1.23 1.23 ee ee", $"reports of edition 1.23 (twice), ee and none gave {editions}");
+    }
+
+    private static string EditionOf(string key, string value)
+    {
+        var report = Messages.ParseReport(
+            [.. "BMRP"u8, .. new byte[Messages.TokenLength], .. Word(5121), .. Str8(key), .. Str8(value)]);
+        var state = Peers(At("203.0.113.10", 5121), DateTimeOffset.UnixEpoch, "A server") with { Report = report?.Report };
+        return ServerEndpoints.ToDto(state).Edition;
     }
 }

@@ -5,9 +5,11 @@
 // A master lists a 1.23 server once it knows the server and the server answers the master's own queries (BNXI, BNES and
 // BNDS, sent from another socket). A check-in is how a master learns of it: "BMST" and the game port (a WORD,
 // little-endian) to the master's UDP 6121, from any socket on the server's address. The master answers "BMSR" 0x40 0 0 0
-// (docs/PROTOCOL.md; src/Nwn2MasterServer/Protocol/Messages.cs, ParseCheckIn and CheckInReply). It also sends a BMRQ,
-// which only NWN2ServerMod answers: a BMRP marks the server as EE, so xp_serverlist never sends one.
+// (docs/PROTOCOL.md; src/Nwn2MasterServer/Protocol/Messages.cs, ParseCheckIn and CheckInReply). It also sends a BMRQ
+// with a token. A BMRP with that token is the server's report: NWN2ServerMod's marks it EE; xp_serverlist's states
+// edition 1.23, and is sent only when the ini gives a Discord invite or a world.
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -22,8 +24,14 @@ inline constexpr uint16_t DefaultGamePort = 5121;   // nwn2server's own, when it
 inline constexpr std::size_t MaxMasters = 16;       // a short hand-kept list (3 masters in 2026-12)
 inline constexpr std::size_t MaxHostBytes = 253;    // the longest DNS name (RFC 1035)
 inline constexpr std::string_view ReplyTag = "BMSR";
+inline constexpr std::string_view RequestTag = "BMRQ";   // the master asks for the report (Messages.ReportRequest)
+inline constexpr std::string_view ReportTag = "BMRP";
+inline constexpr std::size_t TokenBytes = 8;            // Messages.TokenLength
+inline constexpr std::size_t MaxStr8Bytes = 255;        // a str8 has a 1-byte length (docs/PROTOCOL.md, Replies)
+inline constexpr std::string_view Edition123 = "1.23";  // the edition key's value for 1.23 (ServerReport.Edition123)
 
 using CheckInPacket = std::array<uint8_t, 6>;
+using Token = std::array<uint8_t, TokenBytes>;
 
 // "BMST" and the game port, little-endian (Messages.ParseCheckIn reads a UInt16LittleEndian after the tag).
 inline CheckInPacket checkIn(uint16_t gamePort) {
@@ -33,6 +41,48 @@ inline CheckInPacket checkIn(uint16_t gamePort) {
 // A master's answer to a check-in.
 inline bool isCheckInReply(const uint8_t* data, std::size_t size) {
     return size >= ReplyTag.size() && std::string_view(reinterpret_cast<const char*>(data), ReplyTag.size()) == ReplyTag;
+}
+
+// A master's BMRQ: the tag, then the token its report has to carry back.
+inline bool reportRequest(const uint8_t* data, std::size_t size, Token& token) {
+    if (size < RequestTag.size() + TokenBytes ||
+        std::string_view(reinterpret_cast<const char*>(data), RequestTag.size()) != RequestTag)
+        return false;
+    std::copy(data + RequestTag.size(), data + RequestTag.size() + TokenBytes, token.begin());
+    return true;
+}
+
+// What the server tells the masters about itself (xp_serverlist.ini's Discord and World). Both empty: no report.
+struct Report {
+    std::string discord;            // an invite: the code, or a discord.gg or discord.com/invite link
+    std::string world;              // the world's name, the same on each of its servers
+};
+
+inline bool hasReport(const Report& r) { return !r.discord.empty() || !r.world.empty(); }
+
+namespace detail {
+
+// A key and its value, each a str8; a longer value is cut to fit (a master keeps 64 characters of a world).
+inline void addPair(std::vector<uint8_t>& out, std::string_view key, std::string_view value) {
+    for (std::string_view s : { key, value.substr(0, MaxStr8Bytes) }) {
+        out.push_back(uint8_t(s.size()));
+        out.insert(out.end(), s.begin(), s.end());
+    }
+}
+
+}
+
+// BMRP: the tag, the token, the game port (little-endian), then key and value pairs (Messages.ParseReport): edition 1.23
+// first, so a master keeps the server as 1.23, then discord and world when set.
+inline std::vector<uint8_t> reportPacket(const Token& token, uint16_t gamePort, const Report& r) {
+    std::vector<uint8_t> out(ReportTag.begin(), ReportTag.end());
+    out.insert(out.end(), token.begin(), token.end());
+    out.push_back(uint8_t(gamePort & 0xFF));
+    out.push_back(uint8_t(gamePort >> 8));
+    detail::addPair(out, "edition", Edition123);
+    if (!r.discord.empty()) detail::addPair(out, "discord", r.discord);
+    if (!r.world.empty()) detail::addPair(out, "world", r.world);
+    return out;
 }
 
 struct Master {

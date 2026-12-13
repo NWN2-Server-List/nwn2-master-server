@@ -81,6 +81,35 @@ void theGamePortComesFromTheCommandLine() {
     check(gamePort("nwn2server.exe -servername \"\" -port 5124") == 5124, "an empty quoted argument");
 }
 
+void aBmrqCarriesTheToken() {
+    const uint8_t request[] = { 'B', 'M', 'R', 'Q', 1, 2, 3, 4, 5, 6, 7, 8 };   // Messages.ReportRequest
+    const uint8_t reply[] = { 'B', 'M', 'S', 'R', 0x40, 0, 0, 0 };
+    Token token{};
+    check(reportRequest(request, sizeof(request), token) && token == Token{ 1, 2, 3, 4, 5, 6, 7, 8 }, "the BMRQ's token");
+    check(!reportRequest(request, sizeof(request) - 1, token), "a BMRQ cut short");
+    check(!reportRequest(reply, sizeof(reply), token), "a BMSR is not a BMRQ");
+}
+
+void theReportIsEdition123ThenTheLinkAndTheWorld() {
+    const std::vector<uint8_t> p = reportPacket(Token{ 1, 2, 3, 4, 5, 6, 7, 8 }, 5122, { "abc", "BG" });
+    const std::string want = std::string("BMRP") + "\x01\x02\x03\x04\x05\x06\x07\x08" + "\x02\x14" +   // 5122 = 0x1402
+                             "\x07" "edition" "\x04" "1.23" "\x07" "discord" "\x03" "abc" "\x05" "world" "\x02" "BG";
+    check(std::string(p.begin(), p.end()) == want, "BMRP, the token, the port, then edition, discord and world as str8s");
+}
+
+void anEmptyValueIsLeftOutAndALongOneCut() {
+    const std::size_t head = 4 + TokenBytes + 2;        // the tag, the token, the port
+    const std::size_t edition = 1 + 7 + 1 + 4;          // "edition" "1.23"
+    const std::vector<uint8_t> worldOnly = reportPacket(Token{}, 5121, { "", "W" });
+    check(std::string(worldOnly.begin() + head, worldOnly.end()) ==
+              std::string("\x07" "edition" "\x04" "1.23" "\x05" "world" "\x01" "W"),
+          "no discord pair when the ini has none");
+    const std::vector<uint8_t> longWorld = reportPacket(Token{}, 5121, { "", std::string(300, 'w') });
+    check(longWorld.size() == head + edition + 1 + 5 + 1 + MaxStr8Bytes && longWorld[head + edition + 6] == 255,
+          "a world past 255 bytes is cut to fit its str8");
+    check(!hasReport({}) && hasReport({ "abc", "" }) && hasReport({ "", "W" }), "a report only with a link or a world");
+}
+
 }
 
 void gitsListIsUsedAndSavedToTheIni() {
@@ -116,6 +145,9 @@ int main() {
     theIniListTakesCommas();
     atMostMaxMasters();
     theGamePortComesFromTheCommandLine();
+    aBmrqCarriesTheToken();
+    theReportIsEdition123ThenTheLinkAndTheWorld();
+    anEmptyValueIsLeftOutAndALongOneCut();
     std::printf("%s: %d failure(s)\n", g_failures ? "FAILED" : "passed", g_failures);
     return g_failures;
 }

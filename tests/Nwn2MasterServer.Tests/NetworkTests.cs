@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Nwn2MasterServer.Api;
 using Nwn2MasterServer.Net;
 using Nwn2MasterServer.Protocol;
 using Nwn2MasterServer.Tracking;
@@ -19,12 +20,14 @@ public static class NetworkTests
     // Masters for the tests, away from 6121.
     private const int StatedPort = 46121;
     private const int HintedPort = 46122;
+    private const int LegacyPort = 46123;
 
     public static async Task RunAsync()
     {
         await AReportStatingAnAddressCountsAsACheckIn();
         await AServerAPeerListsIsAskedForItsOwnReport();
         await AMirrorThatSendsTooMuchIsntRead();
+        await A123ServersReportKeepsIt123();
     }
 
     // One check-in's token, then 300 reports stating another port: that port is asked only as often as the sender may
@@ -79,6 +82,25 @@ public static class NetworkTests
             $"a 17 MB list from a peer was read: {tracker.Snapshot().Count} listed");
         Check(follow.ExecuteTask is { IsFaulted: false }, "Follow stopped after a peer sent too much");
         await follow.StopAsync(CancellationToken.None);
+    }
+
+    // xp_serverlist checks a 1.23 server in from a socket of its own and answers the BMRQ there with edition 1.23, its
+    // Discord link and its world: the server is listed as 1.23 with both. Before: any report made a server EE.
+    private static async Task A123ServersReportKeepsIt123()
+    {
+        var clock = new Clock();
+        using var server = new FakeServer("A 1.23 server", "never-asked");
+        await using var master = await Master.StartAsync(clock, LegacyPort);
+        using var plugin = Loopback();
+        var token = await master.CheckInAsync(plugin, server.Endpoint.Port);
+        await plugin.SendAsync(Report(token, server.Endpoint.Port,
+            ("edition", "1.23"), ("discord", "https://discord.gg/legacy-invite"), ("world", "Example World")), master.Endpoint);
+
+        await WaitForAsync(() => master.Tracker.Snapshot() is [{ Report: not null }]);
+        var listed = master.Tracker.Snapshot() is [var state] ? ServerEndpoints.ToDto(state) : null;
+        Check(listed is { Edition: "1.23", DiscordUrl: "https://discord.gg/legacy-invite", World: "Example World" },
+            $"a 1.23 server's report: edition {listed?.Edition}, Discord {listed?.DiscordUrl}, world {listed?.World}; "
+            + Describe(master.Tracker.Snapshot()));
     }
 
     private static byte[] Report(byte[] token, int gamePort, params (string Key, string Value)[] pairs) =>

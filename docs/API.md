@@ -61,8 +61,8 @@ The list: online servers first, then by players.
 | `players.active` | 0 when offline |
 | `pvp` | `none`, `party` or `full` |
 | `module_url`, `pwc_url` | As the module set them, often without `http://` |
-| `edition` | `ee` if the server reports to this mirror through NWN2ServerMod, else `1.23`. An EE server without NWN2ServerMod, with an old one, or that reports only to other mirrors (see the README's Mirrors), shows as `1.23`. |
-| `discord_url` | The server's invite as `https://discord.gg/<code>`, or empty. EE servers only. |
+| `edition` | `ee` if the server reports to this mirror through NWN2ServerMod, else `1.23`: a 1.23 server's report, through xp_serverlist, says edition 1.23. An EE server without NWN2ServerMod, with an old one, or that reports only to other mirrors (see the README's Mirrors), shows as `1.23`. |
+| `discord_url` | The server's invite as `https://discord.gg/<code>`, or empty. From its report: NWN2ServerMod's on EE, xp_serverlist's on 1.23. |
 | `world` | The world the server is part of, or empty. Servers of one world carry the same name, whatever its case; a page can show them together. From the server's line in `known-servers.txt` if that names one, else from its report. |
 | `game_type_name` | The game's own label for `game_type` (below) |
 | `expansions_mask` | Raw bits |

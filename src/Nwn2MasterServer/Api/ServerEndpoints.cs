@@ -1,6 +1,7 @@
 // The HTTP API (docs/API.md). Server text is passed on exactly as the server sent it.
 
 using System.Globalization;
+using Nwn2MasterServer.Protocol;
 using Nwn2MasterServer.Tracking;
 
 namespace Nwn2MasterServer.Api;
@@ -144,8 +145,9 @@ public static class ServerEndpoints
         };
     }
 
-    // Only NWN2ServerMod reports, and it only runs on EE.
-    private static string Edition(ServerState s) => s.Report is null ? "1.23" : "ee";
+    // NWN2ServerMod reports, and it only runs on EE; xp_serverlist reports for a 1.23 server, and says so.
+    private static string Edition(ServerState s) =>
+        s.Report is null || s.Report.Edition == ServerReport.Edition123 ? "1.23" : "ee";
 
     private static string DiscordUrl(ServerState s) =>
         s.Report is { DiscordInvite: not "" } report ? "https://discord.gg/" + report.DiscordInvite : "";

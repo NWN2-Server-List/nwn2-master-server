@@ -15,17 +15,27 @@ changes, the plugin writes it into the `Masters` line of `xp_serverlist.ini` nex
 there is none), so a start while GitHub can't be reached still checks in with it; while GitHub can't be read, the last
 list is kept. To use masters of your own instead, set `MastersUrl =` (empty) and your `Masters` line: see the example here.
 
+The masters' lists can show your Discord invite and your world, as they do for an EE server's NWN2ServerMod settings:
+set `Discord` (the code, or a discord.gg or discord.com/invite link) and `World` (the same on each of the world's servers)
+in `xp_serverlist.ini`. Set them once the masters run nwn2-master-server with edition 1.23 (docs/PROTOCOL.md, Reports):
+an older master lists a server that reports as EE. A world given in `data/known-servers.txt` wins over this one, so set
+a world in one place.
+
 ## What it sends
 
 Every 60 s, "BMST" and the game port (a WORD, little-endian) to each master's UDP 6121, from a socket of its own. A master
 answers "BMSR", and lists the server once the server answers the master's own BNXI on the game port (docs/PROTOCOL.md).
-The master's BMRQ is not answered: a BMRP is NWN2ServerMod's, and it marks a server as EE.
+
+A master also sends "BMRQ" and an 8-byte token. With `Discord` or `World` set, the plugin answers it from the same socket
+with "BMRP": the token, the game port, then key and value str8s, `edition` `1.23` first, then `discord` and `world`. It
+answers only a master it checked in with that round, once a round. With neither set the BMRQ is not answered, as in 1.0,
+and the server is listed as 1.23 with no link.
 
 ## The log
 
-`xp_serverlist.txt` has the game port and where the masters come from at start, the masters when the list changes (and when
-they are written to the ini), and a
-line for a master when its state changes: `answers`, `no answer` or `name not found`. So it stays a few lines.
+`xp_serverlist.txt` has the game port and where the masters come from at start (and the report, when `Discord` or `World`
+is set), the masters when the list changes (and when they are written to the ini), and a line for a master when its state
+changes: `answers`, `answers, report sent`, `no answer` or `name not found`. So it stays a few lines.
 
 ## Build
 
@@ -44,3 +54,10 @@ the top of `xp_serverlist.cpp`); no NWNX4 code is copied here.
 plugin (class SERVERLIST); each check-in was 6 bytes with the server's port 5121, once a minute from one socket; the
 stand-in's BMSR was logged as `answers`; the server answered a BNXI on 5121 with a BNXR. Not tested: a real master, and
 `data/masters.txt` read from GitHub (the file was not there yet).
+
+1.1, 2026-12-13, on 127.0.0.1 only: the dll loaded as NWNX4 loads it (GetPluginPointerV2, then Init) by a stand-in
+program, its ini naming only a local nwn2-master-server and `MastersUrl =`, with a stand-in game server answering the
+master's queries on the ini's `Port`. With `Discord` and `World` set, the master listed the server as 1.23 with the link
+and the world, and the log said `answers, report sent`; with neither, as 1.23 without them, and no report was sent. The
+master from before edition 1.23 listed the same report as EE. Not run inside NWNX4 on a game server: 1.1 changes no
+NWNX4 call, only what the plugin's own socket answers.

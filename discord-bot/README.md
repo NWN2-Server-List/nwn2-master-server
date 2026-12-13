@@ -94,11 +94,13 @@ To keep it running after you log off or restart the computer:
 ## Worlds with several servers
 
 `WORLD_NAME` counts every server the list shows under that world, and adds them up. Upper and
-lower case don't matter. A server gets its world in one of two ways:
+lower case don't matter. A server gets its world in one of these ways:
 
 - **Enhanced Edition:** set `world_name` in each server's NWN2ServerMod config, the same on each.
-- **1.23:** add the world after a `|` on each server's line in
-  [data/known-servers.txt](../data/known-servers.txt), with a pull request.
+- **1.23:** set `World` in each server's `xp_serverlist.ini` ([xp_serverlist](../plugins/xp_serverlist)),
+  the same on each, or add the world after a `|` on each server's line in
+  [data/known-servers.txt](../data/known-servers.txt), with a pull request. One or the other: the
+  file's wins.
 
 If your servers have no world name on the list, list their addresses in `SERVER_ADDRESS` instead.
 The result is the same.

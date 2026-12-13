@@ -33,8 +33,13 @@ public sealed record ServerDetails(
     string ModuleUrl,
     string PwcUrl);
 
-/// BMRP: what NWN2ServerMod reports about its server. Only EE servers send one.
-public sealed record ServerReport(string DiscordInvite, string World = "");
+/// BMRP: what a server reports about itself. NWN2ServerMod's makes it EE; xp_serverlist's, on a 1.23 server, states
+/// edition 1.23.
+public sealed record ServerReport(string DiscordInvite, string World = "", string Edition = "")
+{
+    /// The only edition a report states (xp_serverlist's); one without it is EE.
+    public const string Edition123 = "1.23";
+}
 
 public static class Messages
 {
@@ -83,6 +88,8 @@ public static class Messages
                 report = report with { DiscordInvite = Invite.Match(value.Trim()).Groups[1].Value };
             else if (key == "world")
                 report = report with { World = GameText.World(value) };
+            else if (key == "edition")
+                report = report with { Edition = value.Trim() == ServerReport.Edition123 ? ServerReport.Edition123 : "" };
             else if (key == "address" && IPEndPoint.TryParse(value.Trim(), out var stated)
                 && stated is { AddressFamily: AddressFamily.InterNetwork, Port: not 0 })
                 address = stated;
