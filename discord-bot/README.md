@@ -1,6 +1,6 @@
 # Discord population bot
 
-A small Discord bot for a Neverwinter Nights 2 server. It shows the player count as its status:
+A small Discord bot for a Neverwinter Nights 2 PW. It shows the player count as its status:
 
 > 12/96 players online
 
