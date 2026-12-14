@@ -3,3 +3,5 @@
 # Add yours with a pull request.
 https://list.sundren.duckdns.org:5443
 https://servers.nwn2legends.com
+https://nwn2servers.chrisvall.com:5443
+https://nwn2servers.bgtscc.net:5443
