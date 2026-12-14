@@ -32,5 +32,6 @@ app.Use((context, next) =>
     return next(context);
 });
 ServerEndpoints.Map(app);
+ClientExtensionEndpoints.Map(app);
 
 app.Run();

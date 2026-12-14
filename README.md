@@ -143,6 +143,10 @@ See [docs/API.md](docs/API.md). The message formats are in [docs/PROTOCOL.md](do
 
 [discord-bot](discord-bot) is a bot any server can run: it shows the server's player count as its Discord status, or the total of a world's servers, and answers `/population`. Its README has the setup steps.
 
+## The 1.23 Server Browser
+
+Skywing's Client Extension filled the 1.23 client's in-game server browser from his master, which is gone. [client-extension](client-extension) has a copy that fills it from the mirrors instead; its README has the steps.
+
 ## Credit
 
 The protocol handling and listing rules follow Skywing's NWNMasterServer. See [NOTICE](NOTICE).
