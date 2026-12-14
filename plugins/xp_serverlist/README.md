@@ -5,7 +5,7 @@ masters in `data/masters.txt`, so they list it. Skywing's master is not in that 
 
 ## Install
 
-1. Copy `xp_serverlist.dll` into NWNX4's `plugins` folder.
+1. Copy `xp_serverlist.dll` from this folder (or your own build, see Build) into NWNX4's `plugins` folder.
 2. Add `xp_serverlist` to `plugin_list` in the server's `nwnx.ini`.
 3. Restart the server. `xp_serverlist.txt`, next to `nwnx.ini`, says which masters answer.
 
@@ -43,7 +43,8 @@ Visual Studio with C++: open `xp_serverlist.sln` and build Release, x86, or run
 `msbuild xp_serverlist.sln -p:Configuration=Release -p:Platform=x86`. The dll and `xp_serverlist_tests.exe` land in
 `build\`; the tests print `passed: 0 failure(s)`. The dll is 32-bit, as nwn2server and NWNX4 are, with the C runtime built
 in, so a server needs no Visual C++ redistributable. NWNX4 calls it through its plugin interface (the virtual functions at
-the top of `xp_serverlist.cpp`); no NWNX4 code is copied here.
+the top of `xp_serverlist.cpp`); no NWNX4 code is copied here. The `xp_serverlist.dll` in this folder is that build; a
+change to the source comes with a new one.
 
 `fake_master.py` is a stand-in master on 127.0.0.1:6121 for trying a build on a test server: point the plugin at it with
 `Masters = 127.0.0.1` and `MastersUrl =` in `xp_serverlist.ini`, so no real master gets test check-ins.
