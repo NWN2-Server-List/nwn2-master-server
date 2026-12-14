@@ -147,6 +147,8 @@ See [docs/API.md](docs/API.md). The message formats are in [docs/PROTOCOL.md](do
 
 Skywing's Client Extension filled the 1.23 client's in-game server browser from his master, which is gone. [client-extension](client-extension) has a copy that fills it from the mirrors instead; its README has the steps.
 
+The copy asks the mirrors over plain HTTP, since the Client Extension can't make a modern HTTPS connection, so a mirror answers it once its host passes `/NWNMasterServerAPI/*` to the master over HTTP on port 80 without redirecting to HTTPS. Players' copies start out with the mirrors at nwn2servers.chrisvall.com, nwn2servers.bgtscc.net, list.sundren.duckdns.org and servers.nwn2legends.com; one that doesn't answer is passed over.
+
 ## Credit
 
 The protocol handling and listing rules follow Skywing's NWNMasterServer. See [NOTICE](NOTICE).
