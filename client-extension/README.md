@@ -8,16 +8,24 @@ Skywing's master is asked too, and its list is used only if none of the mirrors 
 Its version reads 1.0.0.32b. Its update check goes to the first mirror in the file, so Skywing's updater can't replace
 it.
 
-It is Skywing's work, shared here so 1.23 players can find a game. It is not under this repository's license.
+It is Skywing's work, as is everything in `CE.zip`, shared here so 1.23 players can find a game. None of it is under
+this repository's license.
 
 ## Install
 
-You need the Client Extension installed: `NWLauncher.exe` and `ClientExtension.hdl` in the game's folder.
-
 1. Close the game.
-2. In the game's folder, rename `ClientExtension.hdl` to `ClientExtension.hdl.old`.
-3. Download `ClientExtension.hdl` from this folder and put it in the game's folder.
-4. Start the game with `NWLauncher.exe`, as before.
+2. If the game's folder has a `ClientExtension.hdl`, rename it to `ClientExtension.hdl.old`.
+3. Download [CE.zip](https://github.com/NWN2-Server-List/nwn2-master-server/raw/main/client-extension/CE.zip) (about
+   800 KB), Skywing's Client Extension with this copy in it, and unzip it into the game's folder, replacing the files
+   there.
+4. Start the game with `NWLauncher.exe` from now on.
+
+With the Client Extension already installed, this copy alone is enough:
+[ClientExtension.hdl](https://github.com/NWN2-Server-List/nwn2-master-server/raw/main/client-extension/ClientExtension.hdl)
+(about 1.7 MB), in place of the game folder's `ClientExtension.hdl`.
+
+If the game says "Bad Image" with error status 0xc000012f, or Windows calls the zip invalid, the file saved was GitHub's
+web page for it, not the file: download it again with the links above.
 
 To go back, delete the new `ClientExtension.hdl` and `ClientExtensionMasters.txt`, and rename `ClientExtension.hdl.old`
 to `ClientExtension.hdl`.
