@@ -21,6 +21,7 @@ public sealed record ServerDto(
     string DiscordUrl,
     string Edition,
     string World,
+    string InstanceId,
     bool Online,
     DateTimeOffset? LastSeen,
     PlayersDto Players,
@@ -96,6 +97,7 @@ public static class ServerEndpoints
             DiscordUrl: DiscordUrl(s),
             Edition: Edition(s),
             World: World(s),
+            InstanceId: s.Report?.InstanceId ?? "",
             Online: s.Online,
             LastSeen: s.LastSeen,
             Players: new PlayersDto(s.Online ? i.ActivePlayers : 0, i.MaxPlayers),
@@ -142,6 +144,7 @@ public static class ServerEndpoints
             ["discord_url"] = DiscordUrl(s),
             ["edition"] = Edition(s),
             ["world"] = World(s),
+            ["instance_id"] = s.Report?.InstanceId ?? "",
         };
     }
 

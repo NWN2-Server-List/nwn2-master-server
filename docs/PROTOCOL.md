@@ -59,10 +59,13 @@ players.
 
 A server that answers at both ports is kept at the one it reports.
 
-An address lists at most 8 servers, so one host can't fill the list, and holds at most 16
-check-ins still waiting for an answer; past that a new one takes the place of its oldest. When the
-list is full (2000), a new server takes the place of the check-in that has waited longest. A
-listed server never gives way, and a server in `data/known-servers.txt` is always added.
+An address lists at most 64 servers, so one host can't fill the list. A server that moves port
+leaves the old one listed, offline, for a day, so past 64 the address's offline server heard from
+longest ago gives way to a new one that answers; with all 64 online, the new one is refused. An
+address holds at most 128 check-ins still waiting for an answer; past that a new one takes the
+place of its oldest. When the list is full (2000), a new server takes the place of the check-in
+that has waited longest. Otherwise a listed server never gives way, and a server in
+`data/known-servers.txt` is always added.
 
 A check-in or report from a private or loopback address is a game server on the master's own
 network. With `PublicAddress` set it is listed under that address; replies and the token still go
@@ -97,6 +100,7 @@ its address. A token is good for a minute or two.
 | `world` | The world the server is part of, for a world that runs several servers. Cut at 64 characters. |
 | `address` | Where players reach the server, as `IPv4:port`. See below. Anything else is dropped. |
 | `edition` | `1.23`: a 1.23 server, from xp_serverlist. Any other value is dropped. |
+| `instance_id` | What names the server among its world's, the same at whatever address and port it runs, for a world whose servers move (a load balancer). 1 to 64 letters, digits, `-`, `_`, `.` or `:`; anything else is dropped. The lists give it as `instance_id`. |
 
 A report without edition `1.23`, one with no keys included, marks the server as EE. Unknown keys
 are skipped, so more can be added; a master from before `edition` skips it too, and lists a

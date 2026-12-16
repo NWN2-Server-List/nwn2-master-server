@@ -1,6 +1,7 @@
 // Text a server sends, and the alerts that quote it.
 
 using System.Text;
+using System.Text.Json;
 using Nwn2MasterServer.Api;
 using Nwn2MasterServer.Protocol;
 using static Nwn2MasterServer.Tests.Checks;
@@ -15,6 +16,7 @@ public static class TextTests
         ADescriptionIsCutTo8192Bytes();
         ALongAlertDoesntHoldUpTheRest();
         OnlyEdition123KeepsAReportingServer123();
+        AReportsInstanceIdIsInBothLists();
     }
 
     // A BNDR text can fill a datagram; 8192 bytes of it are kept (GOAT's MaxTextBytes), cut between characters.
@@ -54,6 +56,30 @@ public static class TextTests
             new[] { ("edition", "1.23"), ("edition", " 1.23 "), ("edition", "ee"), ("discord", "abc") }
                 .Select(pair => EditionOf(pair.Item1, pair.Item2)));
         Check(editions == "1.23 1.23 ee ee", $"reports of edition 1.23 (twice), ee and none gave {editions}");
+    }
+
+    // NWN2ServerMod's instance_id names one server of a world whose addresses and ports change (Legends' load
+    // balancer, 2026-12-16), so a list can follow it. Both lists give it: /api/v1/servers and /servers/NWN2.
+    private static void AReportsInstanceIdIsInBothLists()
+    {
+        const string Guid = "3f2a9c1e-77b0-4c1a-9d1e-0a6b5c4d3e2f";
+        var given = new[] { "legends-eleden-1", $" {Guid} ", "two words", new string('a', 65), "" };
+        var kept = string.Join(" | ", given.Select(InstanceIdOf));
+        Check(kept == $"legends-eleden-1 legends-eleden-1 | {Guid} {Guid} |   |   |  ",
+            $"reports' instance_id, as the API and /servers/NWN2 give it: {kept}");
+    }
+
+    private static string InstanceIdOf(string value)
+    {
+        var report = Messages.ParseReport(
+            [.. "BMRP"u8, .. new byte[Messages.TokenLength], .. Word(5121), .. Str8("instance_id"), .. Str8(value)]);
+        var state = Peers(At("203.0.113.10", 5121), DateTimeOffset.UnixEpoch, "A server")
+            with { Report = report?.Report };
+        var json = JsonSerializer.SerializeToElement(ServerEndpoints.ToDto(state),
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower });
+        var api = json.TryGetProperty("instance_id", out var id) ? id.GetString() : "(none)";
+        var scry = ServerEndpoints.ToScry(state).GetValueOrDefault("instance_id", "(none)");
+        return $"{api} {scry}";
     }
 
     private static string EditionOf(string key, string value)

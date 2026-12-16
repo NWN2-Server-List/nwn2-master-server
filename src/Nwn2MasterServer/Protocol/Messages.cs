@@ -35,7 +35,7 @@ public sealed record ServerDetails(
 
 /// BMRP: what a server reports about itself. NWN2ServerMod's makes it EE; xp_serverlist's, on a 1.23 server, states
 /// edition 1.23.
-public sealed record ServerReport(string DiscordInvite, string World = "", string Edition = "")
+public sealed record ServerReport(string DiscordInvite, string World = "", string Edition = "", string InstanceId = "")
 {
     /// The only edition a report states (xp_serverlist's); one without it is EE.
     public const string Edition123 = "1.23";
@@ -48,6 +48,9 @@ public static class Messages
     // An invite code, bare or as a discord.gg or discord.com/invite link.
     private static readonly Regex Invite = new(
         @"^(?:(?:https?://)?(?:www\.)?(?:discord\.gg|discord(?:app)?\.com/invite)/)?([A-Za-z0-9-]{2,32})/?$");
+
+    // What names one server of a world wherever it moves: letters, digits and - _ . : (a GUID without braces fits).
+    private static readonly Regex InstanceIdText = new(@"^[A-Za-z0-9._:-]{1,64}\z");
 
     /// The reply to a check-in: BMSR + MST_STATUS_ONLINE.
     public static readonly byte[] CheckInReply = [.. "BMSR"u8, 0x40, 0, 0, 0];
@@ -90,6 +93,8 @@ public static class Messages
                 report = report with { World = GameText.World(value) };
             else if (key == "edition")
                 report = report with { Edition = value.Trim() == ServerReport.Edition123 ? ServerReport.Edition123 : "" };
+            else if (key == "instance_id")
+                report = report with { InstanceId = InstanceIdText.IsMatch(value.Trim()) ? value.Trim() : "" };
             else if (key == "address" && IPEndPoint.TryParse(value.Trim(), out var stated)
                 && stated is { AddressFamily: AddressFamily.InterNetwork, Port: not 0 })
                 address = stated;

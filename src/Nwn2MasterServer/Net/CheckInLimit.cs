@@ -9,7 +9,9 @@ namespace Nwn2MasterServer.Net;
 public sealed class CheckInLimit(TimeProvider time)
 {
     // NWN2ServerMod checks in every 5 minutes and xp_serverlist every minute, and the most servers
-    // on one address in the list was 4 (2026-12-13): a few check-ins a minute. 30 leaves room.
+    // on one address in the list was 4 (2026-12-13): a few check-ins a minute. 30 leaves room. An
+    // address may list 64 (ServerTracker), as many as Legends' load balancer could put on one
+    // (2026-12-16): 13 a minute through NWN2ServerMod.
     public const int PerAddress = 30;
 
     // Every server the list can hold, each from its own address, twice over. Past this, new

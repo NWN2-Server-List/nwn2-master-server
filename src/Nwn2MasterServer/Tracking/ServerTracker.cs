@@ -23,14 +23,16 @@ public sealed class ServerTracker(TimeProvider time, AlertService alerts, ILogge
     private static readonly TimeSpan CheckInTimeout = TimeSpan.FromMinutes(2);
     public const int MaxServers = 2000; // bounds what forged check-ins can add
 
-    // The most servers on one address in the list was 4 (2026-12-13). Twice that, as GOAT's client takes, so one host
-    // can't fill the list.
-    private const int MaxListedPerAddress = 8;
+    // The most servers on one address in the list was 4 (2026-12-13), then Legends' load balancer ran more than 8 of its
+    // 50 and more modules on one, moving them between addresses and ports (2026-12-16). 64 holds all of those on one
+    // address, and one host still can't fill the list. A server that moves leaves its old port listed, offline, for a
+    // day (ForgetAfter): past this, an offline one gives way to a new one (RoomToList).
+    private const int MaxListedPerAddress = 64;
 
-    // A check-in can add two entries, the port it names and the port it came from: 16 for the 8 above. Past this a new
-    // one takes the place of the address's oldest, so check-ins stated at someone else's address can't keep its own
-    // server out.
-    private const int MaxWaitingPerAddress = 16;
+    // A check-in can add two entries, the port it names and the port it came from: twice the above. Past this a new one
+    // takes the place of the address's oldest, so check-ins stated at someone else's address can't keep its own server
+    // out.
+    private const int MaxWaitingPerAddress = 2 * MaxListedPerAddress;
 
     // A mirror in Follow can have this one ask new servers as often as one address can by checking in, and as many it
     // has as offline asked again: CheckInLimit's PerAddress a minute each, at two merges a minute. A new mirror hears
@@ -147,18 +149,19 @@ public sealed class ServerTracker(TimeProvider time, AlertService alerts, ILogge
                 return;
             }
 
-            // Several check-ins on one address can answer at once; past MaxListedPerAddress the rest are dropped.
+            // Several check-ins on one address can answer at once; past MaxListedPerAddress, with none offline to give
+            // way, the rest are dropped.
             var listing = !entry.State.Listed && !_known.ContainsKey(sender);
-            if (listing && CountAt(sender.Address).Listed >= MaxListedPerAddress)
+            if (listing && !RoomToList(sender))
             {
                 _servers.Remove(sender);
                 return;
             }
 
             Seen(entry, entry.State with { Info = info });
-            if (listing && CountAt(sender.Address).Listed == MaxListedPerAddress)
-                alerts.Post($"{sender.Address} has {MaxListedPerAddress} servers listed; more from it are refused "
-                    + "until some are forgotten.");
+            if (listing && CountAt(sender.Address).Online == MaxListedPerAddress)
+                alerts.Post($"{sender.Address} has {MaxListedPerAddress} servers online; more from it are refused "
+                    + "until some go offline.");
         }
     }
 
@@ -348,22 +351,49 @@ public sealed class ServerTracker(TimeProvider time, AlertService alerts, ILogge
 
     /// Room on its address, unless it's in the known list, and in the list. A check-in still waiting for an answer
     /// gives way, the address's oldest when it has MaxWaitingPerAddress and the list's oldest when the list is full.
-    /// Listed servers never do.
+    /// Listed servers never do here; an offline one may once a new one answers (RoomToList).
     private bool MakeRoom(IPEndPoint endpoint) =>
         (_known.ContainsKey(endpoint) || MakeRoomAt(endpoint.Address))
         && (_servers.Count < MaxServers || DropOldestWaiting(null));
 
     private bool MakeRoomAt(IPAddress address)
     {
-        var (listed, waiting) = CountAt(address);
-        return listed < MaxListedPerAddress && (waiting < MaxWaitingPerAddress || DropOldestWaiting(address));
+        var (online, _, waiting) = CountAt(address);
+        return online < MaxListedPerAddress && (waiting < MaxWaitingPerAddress || DropOldestWaiting(address));
     }
 
-    private (int Listed, int Waiting) CountAt(IPAddress address)
+    /// The address's listed servers online and offline, and its check-ins still waiting for an answer.
+    private (int Online, int Offline, int Waiting) CountAt(IPAddress address)
     {
-        var at = _servers.Where(s => s.Key.Address.Equals(address)).ToList();
-        var listed = at.Count(s => s.Value.State.Listed);
-        return (listed, at.Count - listed);
+        var at = _servers.Where(s => s.Key.Address.Equals(address)).Select(s => s.Value.State).ToList();
+        var online = at.Count(s => s is { Listed: true, Online: true });
+        var offline = at.Count(s => s is { Listed: true, Online: false });
+        return (online, offline, at.Count - online - offline);
+    }
+
+    /// Whether a server that has answered may be listed: its address has fewer than MaxListedPerAddress, or one of
+    /// them, offline, gives way to it. A server that moves port leaves the old one listed for a day (ForgetAfter).
+    private bool RoomToList(IPEndPoint newcomer)
+    {
+        var (online, offline, _) = CountAt(newcomer.Address);
+        return online + offline < MaxListedPerAddress || DropOldestOffline(newcomer);
+    }
+
+    /// Drops the offline server on the newcomer's address heard from longest ago, if there is one. One in the known
+    /// list stays.
+    private bool DropOldestOffline(IPEndPoint newcomer)
+    {
+        var oldest = _servers
+            .Where(s => s.Key.Address.Equals(newcomer.Address))
+            .Where(s => s.Value.State is { Listed: true, Online: false, ListedAs: null })
+            .OrderBy(s => s.Value.State.LastSeen ?? s.Value.State.FirstSeen)
+            .Select(s => s.Key)
+            .FirstOrDefault();
+        if (oldest is null)
+            return false;
+        _servers.Remove(oldest);
+        log.LogInformation("{Old}, offline, gives way to {New} on its address", oldest, newcomer);
+        return true;
     }
 
     /// Drops the check-in that has waited longest for an answer, on the address or anywhere, if there is one. One in

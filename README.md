@@ -72,8 +72,8 @@ A server can check in with any mirror.
 
 So that no one host can flood the list:
 
-- An address lists at most 8 servers. A server in the known list is always added.
-- An address holds at most 16 check-ins still waiting for an answer; past that a new one takes the place of its oldest.
+- An address lists at most 64 servers. Past that, its offline server heard from longest ago gives way to a new one that answers, since a server that moves port leaves the old one listed for a day; with all 64 online, more are refused. A server in the known list is always added.
+- An address holds at most 128 check-ins still waiting for an answer; past that a new one takes the place of its oldest.
 - An address may check in 30 times a minute. Past that its check-ins are dropped unanswered until the next minute, so forged ones can't aim the answers at someone else. A report that states another address counts as a check-in for its sender, and for the address it states, apart from that address's own check-ins.
 - The list holds at most 2000 servers. When it's full, a new server takes the place of the check-in that has waited longest; a listed server never gives way.
 - Each description and link a server sends is kept to 8192 bytes.

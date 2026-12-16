@@ -23,7 +23,8 @@ public static class TrackerTests
         ServersThatNeverReportHereDontKeepOutAPeersNewOne();
         AServerIsAskedForItsReportEvery5Minutes();
         WaitingCheckInsGiveWayToANewServer();
-        AnAddressListsAtMost8();
+        AnAddressListsAtMost64();
+        AServerThatMovesPortTakesItsOldPortsPlace();
         WaitingCheckInsOnAnAddressGiveWayToItsServer();
         ARangeInTheBlockedListIsBlocked();
     }
@@ -226,8 +227,9 @@ public static class TrackerTests
             + $"{t.Snapshot().Count} listed");
     }
 
-    // 539 servers on one address, every one answering: 8 are listed.
-    private static void AnAddressListsAtMost8()
+    // 539 servers on one address, every one answering: 64 are listed. Legends' load balancer runs 50 and more modules,
+    // more than 8 of them on one address (2026-12-16).
+    private static void AnAddressListsAtMost64()
     {
         var clock = new Clock();
         var t = Tracker(clock);
@@ -239,7 +241,39 @@ public static class TrackerTests
                 t.OnInfo(due.Endpoint, Info(due.Endpoint.Port));
             clock.Now += TimeSpan.FromMinutes(1);
         }
-        Check(t.Snapshot().Count == 8, $"539 answering servers on one address: {t.Snapshot().Count} listed, not 8");
+        Check(t.Snapshot().Count == 64, $"539 answering servers on one address: {t.Snapshot().Count} listed, not 64");
+    }
+
+    // An address full of servers, one of which moves to a new port: its old port, offline, gives way to the new one.
+    // Before, the old port held its place for a day (ForgetAfter), and the new one was refused.
+    private static void AServerThatMovesPortTakesItsOldPortsPlace()
+    {
+        var clock = new Clock();
+        var t = Tracker(clock);
+        for (var port = 30000; port < 30064; port++)
+            t.OnCheckIn(At("198.51.100.7", port), (ushort)port);
+        foreach (var due in t.TakeDue())
+            t.OnInfo(due.Endpoint, Info(due.Endpoint.Port));
+        var full = t.Snapshot().Count;
+
+        var left = At("198.51.100.7", 30000);
+        for (var step = 0; step < 12; step++) // 6 minutes, every server answering but the one that left
+        {
+            clock.Now += TimeSpan.FromSeconds(30);
+            foreach (var due in t.TakeDue().Where(d => !d.Endpoint.Equals(left)))
+                t.OnInfo(due.Endpoint, Info(due.Endpoint.Port));
+        }
+
+        var moved = At("198.51.100.7", 31000);
+        t.OnCheckIn(moved, 31000);
+        foreach (var due in t.TakeDue().Where(d => d.Endpoint.Equals(moved)))
+            t.OnInfo(due.Endpoint, Info(due.Endpoint.Port));
+        var listed = t.Snapshot();
+        var isNew = listed.Any(s => s.Endpoint.Equals(moved) && s.Online);
+        var isOld = listed.Any(s => s.Endpoint.Equals(left));
+        Check(isNew && !isOld && listed.Count == full,
+            $"a server that moved port on a full address ({full} listed): new port listed {isNew}, "
+            + $"old port still listed {isOld}, {listed.Count} listed");
     }
 
     // Reports can state any address, so check-ins can wait on someone else's; its own server is still asked.
@@ -247,14 +281,14 @@ public static class TrackerTests
     {
         var clock = new Clock();
         var t = Tracker(clock);
-        for (var port = 40000; port < 40016; port++)
+        for (var port = 40000; port < 40128; port++)
             t.OnCheckIn(At("203.0.113.10", port), (ushort)port);
 
         clock.Now += TimeSpan.FromSeconds(1);
         var real = At("203.0.113.10", 5121);
         t.OnCheckIn(real, 5121);
         Check(t.TakeDue().Any(d => d.Endpoint.Equals(real)),
-            "a server whose address has 16 check-ins waiting isn't asked");
+            "a server whose address has 128 check-ins waiting isn't asked");
     }
 
     private static void ARangeInTheBlockedListIsBlocked()
