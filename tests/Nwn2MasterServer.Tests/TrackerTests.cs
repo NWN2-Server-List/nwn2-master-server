@@ -24,6 +24,7 @@ public static class TrackerTests
         AServerIsAskedForItsReportEvery5Minutes();
         WaitingCheckInsGiveWayToANewServer();
         AnAddressListsAtMost64();
+        DistinctNatMappedServersStayListed();
         AServerThatMovesPortTakesItsOldPortsPlace();
         WaitingCheckInsOnAnAddressGiveWayToItsServer();
         ARangeInTheBlockedListIsBlocked();
@@ -242,6 +243,36 @@ public static class TrackerTests
             clock.Now += TimeSpan.FromMinutes(1);
         }
         Check(t.Snapshot().Count == 64, $"539 answering servers on one address: {t.Snapshot().Count} listed, not 64");
+    }
+
+    // One instance can report a port that another instance uses publicly.
+    // Both instances of the same module must stay listed in either reply order.
+    private static void DistinctNatMappedServersStayListed()
+    {
+        var first = At("203.0.113.10", 5121);
+        var second = At("203.0.113.10", 5122);
+        var replies = new[]
+        {
+            (Endpoint: first, ReportedPort: 5122),
+            (Endpoint: second, ReportedPort: 5123),
+        };
+
+        foreach (var replyOrder in new[] { replies, replies.Reverse().ToArray() })
+        {
+            var tracker = Tracker(new Clock());
+            tracker.OnCheckIn(first, 5122);
+            tracker.OnCheckIn(second, 5123);
+            tracker.TakeDue();
+
+            foreach (var (endpoint, reportedPort) in replyOrder)
+                tracker.OnInfo(endpoint, Info(reportedPort));
+
+            var listed = tracker.Snapshot();
+            Check(listed.Count == 2 && listed.All(server => server.Online)
+                && listed.Any(server => server.Endpoint.Equals(first))
+                && listed.Any(server => server.Endpoint.Equals(second)),
+                $"Both NAT-mapped servers should be online when port {replyOrder[0].Endpoint.Port} replies first: {Describe(listed)}");
+        }
     }
 
     // An address full of servers, one of which moves to a new port: its old port, offline, gives way to the new one.

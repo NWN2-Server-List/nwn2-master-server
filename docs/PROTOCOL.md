@@ -57,7 +57,7 @@ players.
    came from, for NATs that move the port.
 3. The server is listed when it answers. From then on it gets all three queries.
 
-A server that answers at both ports is kept at the one it reports.
+Each public endpoint that answers is eligible for its own listing, even if its reported port matches another server's public port.
 
 An address lists at most 64 servers, so one host can't fill the list. A server that moves port
 leaves the old one listed, offline, for a day, so past 64 the address's offline server heard from
