@@ -138,11 +138,10 @@ public sealed class ServerTracker(TimeProvider time, AlertService alerts, ILogge
             if (Polled(sender) is not { } entry)
                 return;
 
-            // Behind a NAT a server can answer at both its outside port and the port it reports.
-            // Skywing's master keeps the reported one.
             if (info.DataPort != sender.Port
                 && _servers.TryGetValue(new IPEndPoint(sender.Address, info.DataPort), out var reported)
                 && reported.State is { Online: true, Info: { } other }
+                && other.DataPort == info.DataPort
                 && other.ModuleName == info.ModuleName && other.MaxPlayers == info.MaxPlayers)
             {
                 _servers.Remove(sender);
