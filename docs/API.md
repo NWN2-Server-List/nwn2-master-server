@@ -88,6 +88,42 @@ One server, the same object, or 404. Takes either `play.example.org:5121` or `20
 { "servers_online": 20, "players_online": 28, "generated_at": "2026-12-11T23:39:33.109895+00:00" }
 ```
 
+## `GET /api/v1/history`
+
+Players over time, for a chart. Without a query it is the whole list's.
+
+| Query | Meaning |
+|---|---|
+| `server` | One server's. Takes either `play.example.org:5121` or `203.0.113.10:5121`. |
+| `world` | One world's, its servers added up. The world's name, in any case. |
+
+```json
+{
+  "api_version": 1,
+  "generated_at": "2026-12-28T16:02:10.5512345+00:00",
+  "server": "play.example.org:5121",
+  "world": "",
+  "day": { "start": "2026-12-27T16:05:00+00:00", "step_seconds": 300, "players": [4, 4, 6, 5] },
+  "month": { "start": "2026-11-28T17:00:00+00:00", "step_seconds": 3600, "players": [null, null, 12, 9] }
+}
+```
+
+- `day` has 288 steps of 5 minutes and `month` 720 steps of an hour, oldest first. `start` is when the first step
+  began; the last step is the one still running.
+- A value is the most players at once in that step. `-1`: offline for the whole step (a world: every server of it).
+  `null`: no sample, because the mirror wasn't running or didn't list the server then.
+- 404 when nothing is kept for a server or world. The whole list's is never 404, so a page can ask for it once to
+  learn whether to offer charts: a mirror from before this has no `/api/v1/history` at all.
+- Sampled once a minute from the last poll. Each mirror keeps its own, from the day it started; a mirror never takes
+  another's.
+- A server's history is kept by the address it is listed at. One in `known-servers.txt` by a host name keeps its
+  history when the name moves to a new IP. Any other is kept by `ip:port`, so its history starts again if its IP
+  changes. A server gone from the list keeps its history for 30 days, and is found by the address it had.
+- A server that reports an `instance_id` has its history kept under that id and its world instead, so it follows
+  the server when a load balancer moves it to another address or port. `server` still takes the address it is at
+  now. Nothing checks whose an id is: of two servers online with the same one, the one heard from last has the
+  history.
+
 ## `GET /api/v1/state`
 
 Every server the mirror lists, online or not, in the form it keeps them. For other mirrors, which

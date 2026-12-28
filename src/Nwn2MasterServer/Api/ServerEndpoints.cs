@@ -40,6 +40,10 @@ public sealed record ServerDto(
 
 public sealed record ServerListDto(int ApiVersion, DateTimeOffset GeneratedAt, string Product, List<ServerDto> Servers);
 public sealed record StatsDto(int ServersOnline, int PlayersOnline, DateTimeOffset GeneratedAt);
+public sealed record HistoryRangeDto(DateTimeOffset Start, int StepSeconds, int?[] Players);
+
+public sealed record HistoryDto(int ApiVersion, DateTimeOffset GeneratedAt, string Server, string World,
+    HistoryRangeDto Day, HistoryRangeDto Month);
 
 public static class ServerEndpoints
 {
@@ -70,6 +74,22 @@ public static class ServerEndpoints
         {
             var online = tracker.Snapshot().Where(s => s.Online).ToList();
             return new StatsDto(online.Count, online.Sum(s => s.Info!.ActivePlayers), time.GetUtcNow());
+        });
+
+        // Players over time: one server's, one world's, or with neither the whole list's.
+        app.MapGet("/api/v1/history", (ServerTracker tracker, PlayerHistory history, TimeProvider time, string? server,
+            string? world) =>
+        {
+            // A server gone from the list is found by the address it was listed at.
+            var listed = server is null ? null : tracker.Snapshot().FirstOrDefault(s => Is(s, server));
+            var key = listed is not null ? history.KeyOf(listed)
+                : server is not null ? PlayerHistory.AddressKey(server)
+                : world is not null ? PlayerHistory.WorldKey(world)
+                : PlayerHistory.Everyone;
+            return key is not null && history.Read(key) is { } found
+                ? Results.Ok(new HistoryDto(1, time.GetUtcNow(), listed?.Address ?? server?.Trim() ?? "",
+                    server is null && world is not null ? world.Trim() : "", ToDto(found.Day), ToDto(found.Month)))
+                : Results.NotFound();
         });
 
         // Everything another mirror needs to take in this one's list.
@@ -115,6 +135,11 @@ public static class ServerEndpoints
             Ilr: i.Ilr);
     }
 
+    /// A step without a sample is null.
+    public static HistoryRangeDto ToDto(PlayerHistory.Range range) =>
+        new(DateTimeOffset.FromUnixTimeSeconds(range.Start), range.Step,
+            [.. range.Peaks.Select(p => p == PlayerHistory.None ? (int?)null : p)]);
+
     /// Skywing's game_servers column names, as Scry served them.
     public static Dictionary<string, string> ToScry(ServerState s)
     {
@@ -155,8 +180,8 @@ public static class ServerEndpoints
     private static string DiscordUrl(ServerState s) =>
         s.Report is { DiscordInvite: not "" } report ? "https://discord.gg/" + report.DiscordInvite : "";
 
-    // The known-servers file's world wins, so a wrong name can be corrected there.
-    private static string World(ServerState s) => s.World is not "" ? s.World : s.Report?.World ?? "";
+    private static string World(ServerState s) => s.ShownWorld;
+
 
     private static bool Is(ServerState s, string address) =>
         s.Address.Equals(address, StringComparison.OrdinalIgnoreCase) || s.Endpoint.ToString() == address;

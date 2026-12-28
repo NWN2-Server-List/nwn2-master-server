@@ -9,6 +9,9 @@ public sealed class MasterOptions
     public string BlockedFile { get; set; } = "data/blocked.txt";
     public string StateFile { get; set; } = "state/servers.json";
 
+    /// Where players over time are kept (docs/API.md, History).
+    public string HistoryFile { get; set; } = "state/history.json";
+
     /// This host's public address, IP or name. A game server on the master's own network checks in
     /// from a private address; with this set it is listed under the public one instead.
     public string PublicAddress { get; set; } = "";

@@ -92,6 +92,7 @@ Settings are in `appsettings.json` next to the program. Relative paths are from 
   "KnownServersFile": "data/known-servers.txt",
   "BlockedFile": "data/blocked.txt",
   "StateFile": "state/servers.json",
+  "HistoryFile": "state/history.json",
   "PublicAddress": "",
   "Follow": [],
   "ListsUrl": "",
@@ -122,6 +123,10 @@ Servers that are never listed, one `ip`, `ip:port` or range such as `192.0.2.0/2
 ### StateFile
 
 Where listed servers are saved once a minute, so a restart keeps the ones that checked in. Safe to delete.
+
+### HistoryFile
+
+Where players over time are saved every 5 minutes, for the charts a page draws from [`/api/v1/history`](docs/API.md): about 3 KB a server, world and the list as a whole, for 30 days. Safe to delete; the charts then start again. A settings file without this key uses `state/history.json`.
 
 ### Follow
 

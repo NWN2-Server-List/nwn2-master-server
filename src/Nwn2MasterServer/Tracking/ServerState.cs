@@ -30,6 +30,9 @@ public sealed record ServerState
     /// Listed once it has answered BNXR, as on Skywing's master.
     [JsonIgnore] public bool Listed => Info is not null;
 
+    /// The world it is shown under. The known-servers file's world wins, so a wrong name can be corrected there.
+    [JsonIgnore] public string ShownWorld => World is not "" ? World : Report?.World ?? "";
+
     /// What players connect to.
     [JsonIgnore] public string Address => ListedAs ?? Endpoint.ToString();
 }
