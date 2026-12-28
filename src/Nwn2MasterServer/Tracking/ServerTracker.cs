@@ -138,6 +138,16 @@ public sealed class ServerTracker(TimeProvider time, AlertService alerts, ILogge
             if (Polled(sender) is not { } entry)
                 return;
 
+            if (info.DataPort != sender.Port
+                && _servers.TryGetValue(new IPEndPoint(sender.Address, info.DataPort), out var reported)
+                && reported.State is { Online: true, Info: { } other }
+                && other.DataPort == info.DataPort
+                && other.ModuleName == info.ModuleName && other.MaxPlayers == info.MaxPlayers)
+            {
+                _servers.Remove(sender);
+                return;
+            }
+
             // Several check-ins on one address can answer at once; past MaxListedPerAddress, with none offline to give
             // way, the rest are dropped.
             var listing = !entry.State.Listed && !_known.ContainsKey(sender);

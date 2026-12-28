@@ -25,6 +25,7 @@ public static class TrackerTests
         WaitingCheckInsGiveWayToANewServer();
         AnAddressListsAtMost64();
         DistinctNatMappedServersStayListed();
+        DuplicateNatResponsesAreCountedOnce();
         AServerThatMovesPortTakesItsOldPortsPlace();
         WaitingCheckInsOnAnAddressGiveWayToItsServer();
         ARangeInTheBlockedListIsBlocked();
@@ -273,6 +274,26 @@ public static class TrackerTests
                 && listed.Any(server => server.Endpoint.Equals(second)),
                 $"Both NAT-mapped servers should be online when port {replyOrder[0].Endpoint.Port} replies first: {Describe(listed)}");
         }
+    }
+
+    private static void DuplicateNatResponsesAreCountedOnce()
+    {
+        var tracker = Tracker(new Clock());
+        var reported = At("203.0.113.10", 5121);
+        var alternate = At("203.0.113.10", 5122);
+        var info = Info(5121) with { ActivePlayers = 3 };
+
+        tracker.OnCheckIn(alternate, 5121);
+        tracker.TakeDue();
+        tracker.OnInfo(reported, info);
+        tracker.OnInfo(alternate, info);
+
+        var listed = tracker.Snapshot();
+        Check(listed.Count == 1
+            && listed[0].Online
+            && listed[0].Endpoint.Equals(reported)
+            && listed[0].Info?.ActivePlayers == 3,
+            $"Expected one listing on port 5121 with 3 players: {Describe(listed)}");
     }
 
     // An address full of servers, one of which moves to a new port: its old port, offline, gives way to the new one.
